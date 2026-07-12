@@ -111,7 +111,6 @@ function validarLivro(
       "subtitulo",
       "editora",
       "idioma",
-      "localizacao",
       "observacoes",
       "external_id",
       "serie",

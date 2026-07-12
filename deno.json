@@ -8,7 +8,8 @@
   },
   "imports": {
     "hono": "jsr:@hono/hono@^4",
-    "@std/csv": "jsr:@std/csv@^1"
+    "@std/csv": "jsr:@std/csv@^1",
+    "nanoid": "npm:nanoid@^5"
   },
   "compilerOptions": {
     "strict": true

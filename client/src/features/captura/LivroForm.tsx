@@ -64,8 +64,6 @@ export const LivroForm = forwardRef<HTMLInputElement, LivroFormProps>(
           <div className="flex items-center gap-2 rounded-md border border-blue-500/40 bg-blue-500/10 px-3 py-2 text-xs text-blue-600 dark:text-blue-400">
             <AlertTriangle className="size-4 shrink-0" />
             Já cadastrado {duplicado.quantidade_existente}x
-            {duplicado.localizacoes.length > 0 &&
-              ` em ${duplicado.localizacoes.join(", ")}`}
           </div>
         )}
 
@@ -258,17 +256,6 @@ export const LivroForm = forwardRef<HTMLInputElement, LivroFormProps>(
                 ))}
               </SelectContent>
             </Select>
-          </div>
-
-          <div className="col-span-2 flex flex-col gap-1">
-            <Label htmlFor="localizacao">Localização física</Label>
-            <Input
-              id="localizacao"
-              placeholder='ex: "Estante 1, Prateleira B"'
-              value={valores.localizacao ?? ""}
-              onChange={(e) =>
-                onChange({ localizacao: e.target.value || null })}
-            />
           </div>
 
           <div className="col-span-2 flex flex-col gap-1">

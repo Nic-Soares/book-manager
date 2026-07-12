@@ -13,7 +13,7 @@ import {
 } from "./types"
 
 type Duplicado =
-  | { quantidade_existente: number; localizacoes: string[] }
+  | { quantidade_existente: number }
   | undefined
 
 export function useCaptura() {

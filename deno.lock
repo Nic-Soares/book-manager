@@ -3,6 +3,7 @@
   "specifiers": {
     "jsr:@hono/hono@4": "4.12.29",
     "jsr:@std/csv@1": "1.0.6",
+    "npm:nanoid@5": "5.1.16",
     "npm:sharp@0.33": "0.33.5",
     "npm:xlsx@0.18": "0.18.5"
   },
@@ -191,6 +192,10 @@
     "is-arrayish@0.3.4": {
       "integrity": "sha512-m6UrgzFVUYawGBh1dUsWR5M2Clqic9RVXC/9f8ceNlv2IcO9j9J/z8UoCLPqtsPBFNzEpfR3xftohbfqDx8EQA=="
     },
+    "nanoid@5.1.16": {
+      "integrity": "sha512-kVrnsrJqMR8+oLJnGEmSWw9BivK5mt7H3FZatVRjrc5wGqFYuBxX1yG7+A7Gi5AefkX6t/oCkizcQgpu0cY1dQ==",
+      "bin": true
+    },
     "semver@7.8.5": {
       "integrity": "sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==",
       "bin": true
@@ -263,7 +268,8 @@
   "workspace": {
     "dependencies": [
       "jsr:@hono/hono@4",
-      "jsr:@std/csv@1"
+      "jsr:@std/csv@1",
+      "npm:nanoid@5"
     ]
   }
 }

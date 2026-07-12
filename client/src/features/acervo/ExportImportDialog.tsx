@@ -37,7 +37,6 @@ const ROTULOS_COLUNAS: Record<ColunaExportavel, string> = {
   preco: "Preço",
   quantidade: "Quantidade",
   estado_conservacao: "Estado de conservação",
-  localizacao: "Localização",
   observacoes: "Observações",
   fonte: "Fonte dos metadados",
   external_id: "ID externo",

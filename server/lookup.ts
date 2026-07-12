@@ -16,7 +16,6 @@ export interface LookupResult {
   capa_path?: string | null
   duplicado?: {
     quantidade_existente: number
-    localizacoes: string[]
   }
 }
 

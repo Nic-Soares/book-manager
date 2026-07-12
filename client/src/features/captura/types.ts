@@ -17,7 +17,6 @@ export const FORM_VAZIO: FormValues = {
   preco: 0,
   quantidade: 1,
   estado_conservacao: "Bom",
-  localizacao: null,
   observacoes: null,
   fonte: "manual",
   external_id: null,

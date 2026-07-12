@@ -60,7 +60,7 @@ export const api = {
     request<void>(`/itens/${id}`, { method: "DELETE" }),
 
   verificarDuplicidade: (isbn: string) =>
-    request<{ quantidade_existente: number; localizacoes: string[] }>(
+    request<{ quantidade_existente: number }>(
       `/itens/duplicidade/${isbn}`,
     ),
 

@@ -41,11 +41,6 @@ export function RecentList() {
             <p className="truncate text-xs text-muted-foreground">
               {livro.autores.join(", ") || "Autor desconhecido"}
             </p>
-            {livro.localizacao && (
-              <p className="truncate text-xs text-muted-foreground">
-                {livro.localizacao}
-              </p>
-            )}
           </div>
           <div className="shrink-0 text-sm font-medium tabular-nums">
             {formatarBRL(livro.preco)}

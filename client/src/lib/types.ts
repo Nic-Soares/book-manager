@@ -21,7 +21,6 @@ export interface Livro {
   preco: number
   quantidade: number
   estado_conservacao: EstadoConservacao
-  localizacao: string | null
   observacoes: string | null
   fonte: "manual" | "google_books" | "anilist" | null
   external_id: string | null
@@ -47,7 +46,6 @@ export interface LookupResult {
   capa_path?: string | null
   duplicado?: {
     quantidade_existente: number
-    localizacoes: string[]
   }
 }
 
@@ -91,7 +89,6 @@ export const COLUNAS_EXPORTAVEIS = [
   "preco",
   "quantidade",
   "estado_conservacao",
-  "localizacao",
   "observacoes",
   "fonte",
   "external_id",

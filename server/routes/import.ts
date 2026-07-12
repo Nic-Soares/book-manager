@@ -40,7 +40,6 @@ function linhaParaLivro(linha: Record<string, string>): NovoLivro | null {
       ? quantidade
       : 1,
     estado_conservacao: estado,
-    localizacao: linha.localizacao?.trim() || null,
     observacoes: linha.observacoes?.trim() || null,
     fonte: linha.fonte === "google_books" || linha.fonte === "anilist" ? linha.fonte : "manual",
     external_id: linha.external_id?.trim() || null,

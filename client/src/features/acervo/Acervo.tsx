@@ -94,21 +94,20 @@ export function Acervo() {
               <TableHead>Preço</TableHead>
               <TableHead>Estado</TableHead>
               <TableHead className="text-center">Qtd</TableHead>
-              <TableHead>Localização</TableHead>
               <TableHead className="w-20"></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={8} className="text-center text-muted-foreground">
+                <TableCell colSpan={7} className="text-center text-muted-foreground">
                   Carregando…
                 </TableCell>
               </TableRow>
             )}
             {!isLoading && livros?.length === 0 && (
               <TableRow>
-                <TableCell colSpan={8} className="text-center text-muted-foreground">
+                <TableCell colSpan={7} className="text-center text-muted-foreground">
                   Nenhum livro encontrado
                 </TableCell>
               </TableRow>
@@ -145,9 +144,6 @@ export function Acervo() {
                 </TableCell>
                 <TableCell className="text-center tabular-nums">
                   {livro.quantidade}
-                </TableCell>
-                <TableCell className="max-w-[160px] truncate">
-                  {livro.localizacao || "—"}
                 </TableCell>
                 <TableCell>
                   <div className="flex gap-1">

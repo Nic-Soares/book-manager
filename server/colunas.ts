@@ -13,7 +13,6 @@ export const COLUNAS_EXPORTAVEIS = [
   "preco",
   "quantidade",
   "estado_conservacao",
-  "localizacao",
   "observacoes",
   "fonte",
   "external_id",

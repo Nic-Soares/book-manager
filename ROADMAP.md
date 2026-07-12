@@ -1,0 +1,265 @@
+# Roadmap — Estante
+
+Mapeamento das próximas mudanças, a partir da branch `development`.
+
+## Checklist geral
+
+Uma linha por branch da seção "Ordem sugerida e branches" mais abaixo.
+
+- [x] **`feature/schema-edicoes-itens`** — schema `edicoes`/`itens`, NanoID,
+      migração, `localizacao` removida. Implementado e testado nesta
+      conversa; **ainda não commitado** (comando no fim deste arquivo).
+- [ ] `feature/remover-compressao-capa`
+- [ ] `feature/api-edicoes-itens`
+- [ ] `feature/trocar-capa`
+- [ ] `feature/status-item` — colunas `status`/`vendido_em` já existem no
+      schema (vieram junto da branch acima), mas sem rota, sem lógica de
+      split de quantidade, sem UI. Falta tudo além do campo.
+- [ ] `feature/adicionar-manual-direto`
+- [ ] `feature/frontend-edicoes-itens`
+
+## Decisões em aberto (bloqueiam branches futuras)
+
+1. **Split de quantidade ao vender** (afeta `feature/status-item`): item com
+   `quantidade: 3`, vende 1 — divide a linha automaticamente (recomendo) ou
+   força quantidade sempre 1 por cópia? Ver seção 6.
+2. **Status `reservado`**: entra como terceiro estado ou fica só
+   disponível/vendido? Ver seção 6.
+
+## Decisões já fechadas
+
+- Exclusão de item **não** apaga a edição (capa e catálogo sobrevivem com
+  estoque zerado, sem cascata).
+- `localizacao` saiu do modelo inteiro — não era campo usado na prática.
+  `observacoes` cobre qualquer anotação livre que substitua isso.
+- Migração de bancos legados agora **descarta** a tabela `livros` antiga
+  (`DROP TABLE`) em vez de mantê-la como backup renomeado.
+- Prioridade de `edicoes` (repositório local) sobre as APIs externas no
+  lookup fica pra `feature/api-edicoes-itens` — mexe em `server/lookup.ts`,
+  fora do escopo da branch de schema.
+
+---
+
+## 0. Mudança de modelo: Edição × Item — ✅ feito
+
+Hoje a tabela `livros` mistura duas coisas que são conceitualmente
+diferentes:
+
+- **O que o livro é**: título, autores, editora, idioma, capa, ISBN — dados
+  que descrevem uma edição específica de uma obra.
+- **O que você tem para vender**: preço, quantidade, condição, status —
+  dados sobre o seu estoque daquela edição.
+
+Isso é o que trava os pedidos #2, #4, #5 e #6: capa hoje pertence à linha de
+estoque (`livros.capa_path`), então "trocar a capa" ou "vincular a capa à
+unicidade do livro" não tem onde morar sem duplicar a capa em cada cópia.
+Status de venda também não tem onde morar de forma limpa. A solução é
+separar em duas tabelas.
+
+### `edicoes` (o que o livro é)
+
+| Campo | Tipo | Observação |
+|---|---|---|
+| `id` | TEXT (NanoID) PK | Identificador único da edição/variante — **não** é o ISBN. Ver seção 1. |
+| `isbn` | TEXT, nullable, indexado | ID agrupador. Pode ser nulo (mangá sem match, item cadastrado manual sem código). |
+| `tipo` | `livro` \| `manga` \| `hq` | |
+| `titulo`, `subtitulo`, `autores`, `editora`, `idioma`, `ano_publicacao`, `paginas`, `categorias`, `serie`, `volume` | — | Igual ao que já existe hoje |
+| `capa_path` | TEXT, nullable | Arquivo local. Agora pertence à edição, não à cópia. |
+| `variante_capa` | TEXT, nullable | Rótulo livre pra variante que metadado não descreve (ex: "capa alternativa B", "1ª tiragem") |
+| `fonte`, `external_id` | — | Proveniência do metadado (Google Books / AniList / manual) |
+| `criado_em` | — | |
+
+### `itens` (o que você tem pra vender)
+
+| Campo | Tipo | Observação |
+|---|---|---|
+| `id` | INTEGER PK autoincrement | Interno, como hoje |
+| `edicao_id` | TEXT, FK → `edicoes.id` | |
+| `preco`, `quantidade`, `estado_conservacao`, `observacoes` | — | Igual ao que já existe hoje (sem `localizacao` — removida, ver decisões fechadas) |
+| `status` | `disponivel` \| `reservado` \| `vendido` | Coluna existe; rota/lógica/UI ainda não — ver seção 6 |
+| `vendido_em` | TEXT, nullable | Preenchido quando `status` vira `vendido` |
+| `criado_em` | — | |
+
+Cadastrar um livro passa a ser: encontrar ou criar a `edicao` (por ISBN, ou
+nova se não existir), depois criar o `item` de estoque apontando pra ela. Se
+você escaneia o mesmo ISBN de novo, o fluxo de duplicidade que já existe
+(`contarPorIsbn`) continua funcionando, só que agora resolve pra "edição já
+catalogada, criar novo item ou somar quantidade" — o que é mais preciso do
+que hoje.
+
+**Migração:** cada linha de `livros` atual vira 1 `edicao` (com um NanoID
+novo) + 1 `item` apontando pra ela. A tabela antiga é descartada em seguida.
+Testado com um banco simulando o schema pré-split.
+
+---
+
+## 1. NanoID como identificador de edição — ✅ feito
+
+Cada edição — inclusive a "padrão", sem nenhuma variante especial — recebe
+um NanoID (`edicoes.id`) gerado no cadastro. É esse ID, não o ISBN, que
+outras tabelas referenciam (`itens.edicao_id`, capa, futuro histórico de
+preço, etc). O ISBN continua existindo como campo de busca/agrupamento, mas
+deixa de ser o identificador primário — o que já é necessário hoje pra
+itens sem ISBN (mangá via AniList, cadastro manual).
+
+Pacote: `nanoid` (via `npm:nanoid` no Deno), alfabeto sem caracteres
+ambíguos (sem 0/O, 1/I/l), 12 caracteres.
+
+## 2. O que determina uma variante — ⬜ não implementado
+
+Regra definida, falta virar código (entra em `feature/api-edicoes-itens`,
+que reescreve as rotas de busca/criação de edição).
+
+Proposta de dimensões **estruturadas** (viram coluna, participam de
+comparação automática) + um campo **livre** de escape para o que não dá pra
+estruturar:
+
+**Estruturadas — mesma obra, edição diferente se qualquer uma mudar:**
+1. **ISBN** — sinal mais forte; ISBN diferente é sempre edição diferente.
+2. **Idioma** — PT-BR vs. EN vs. JP é sempre edição diferente, mesmo que o
+   ISBN internacional agrupe todos (caso comum em obras japonesas
+   catalogadas por serviços como AniList, que não distinguem por país).
+3. **Editora** — cobre o caso que você deu (mesma língua, editoras
+   diferentes por país/região — ex. edição PT de Portugal vs. edição BR).
+
+**Livre — não estruturado, você decide quando existe:**
+4. **`variante_capa`** — texto livre (coluna já existe em `edicoes`, ver
+   seção 0). Cobre capa alternativa, tiragem especial, edição de
+   colecionador — casos que nenhuma API de metadado descreve e que só fazem
+   sentido quando você físicamente tem duas cópias com capas diferentes do
+   mesmo ISBN/idioma/editora.
+
+Ficam **fora** do modelo (não viram campo estruturado, pelo menos por
+agora): encadernação (capa dura/brochura) e tiragem/ano de impressão — na
+prática eles quase sempre já vêm acompanhados de ISBN diferente, e
+estruturar demais aumenta o atrito de cadastro sem ganho real pra uma
+coleção pessoal. Se isso se mostrar errado na prática, dá pra promover
+`variante_capa` pra um campo mais genérico `nota_variante` cobrindo os dois.
+
+**Efeito prático:** ao buscar por ISBN e encontrar uma edição já
+cadastrada, o sistema só oferece "usar edição existente" se
+`idioma`+`editora` também baterem. Se baterem só o ISBN mas idioma ou
+editora vierem diferente da consulta atual, trata como edição nova
+(evita, por exemplo, uma edição PT-BR ganhar por engano a capa/idioma de
+uma edição EN que compartilha ISBN internacional).
+
+---
+
+## 3. Remover compressão de capa — ⬜ não implementado
+
+`server/imagem.ts` hoje reamostra pra ~500px e reencoda em JPEG qualidade
+78 antes de gravar em `capas/`. Isso sai — a capa é gravada como recebida
+(seja da API, seja de upload manual).
+
+**Trade-off pra ficar registrado:** sem compressão, capas de API em alta
+resolução ou fotos de celular (upload manual) podem passar de alguns MB
+cada. Num acervo de centenas de itens isso é dezenas a centenas de MB extra
+em `capas/` e carregamento mais lento na listagem (que hoje já usa
+thumbnail via CSS, não via arquivo redimensionado — então o navegador baixa
+o arquivo inteiro pra exibir pequeno). Aceitável pra uso pessoal local; se
+algum dia a listagem ficar perceptivelmente lenta, a mitigação é servir um
+thumbnail gerado sob demanda (endpoint `/capas/:id/thumb`) sem tocar no
+arquivo original — mantém "sem compressão no que é salvo" intacto.
+
+## 4. Trocar a capa (API ou upload local) — ⬜ não implementado
+
+Nova rota `POST /api/edicoes/:id/capa`, aceitando:
+- `capa_url` (string) — mesmo caminho que já existe hoje pro fluxo de busca
+  por título, sem compressão (ver item 3).
+- `arquivo` (multipart, upload direto) — caso novo: foto/scan da capa real
+  daquela cópia física.
+
+Grava em `capas/`, atualiza `edicoes.capa_path`, remove o arquivo antigo se
+não estiver referenciado por nenhuma outra edição (reaproveita a lógica que
+já existe em `contarPorCapa`/`removerCapa`). UI: botão "Trocar capa" no
+formulário de edição, com as duas opções (colar URL ou selecionar arquivo).
+
+## 5. Adicionar item direto, sem buscar primeiro — ⬜ não implementado
+
+Botão "Adicionar manualmente" na tela de Captura, ao lado do campo de
+busca. Abre o formulário zerado direto em modo revisão (sem passar por
+`buscando`/`selecionando`), sem ISBN nem edição pré-vinculada — ao salvar,
+cria uma `edicao` nova (sem ISBN, `fonte: "manual"`) e o `item`
+correspondente.
+
+## 6. Status do item (vendido / não vendido) — 🚧 schema pronto, resto não
+
+Campo `itens.status`: `disponivel` | `reservado` | `vendido`, e
+`itens.vendido_em` — colunas já existem (seção 0). Falta a rota, a lógica
+de split e a UI na tela de Acervo.
+
+Sugestão de incluir `reservado` além do par óbvio — cobre o caso real de
+"combinei com alguém, ainda não recebi" sem precisar decidir na hora entre
+vendido e disponível. Se não fizer sentido pro seu fluxo, tiro e fica só o
+par. **Decisão em aberto, ver checklist geral.**
+
+**Decisão em aberto — como isso interage com `quantidade`:** se um item tem
+`quantidade: 3` (três cópias idênticas, mesma condição/preço) e você vende
+1, o que acontece com a linha? Duas opções:
+
+- **(A) Divide a linha automaticamente**: `quantidade` do item original cai
+  pra 2 (continua `disponivel`), e nasce um novo item com `quantidade: 1` e
+  `status: vendido`. Mantém o cadastro rápido em lote (escaneia uma vez pra
+  N cópias) e o histórico de venda fica exato. Mais lógica pra escrever.
+- **(B) Quantidade sempre 1**: cada cópia física vira sua própria linha de
+  item desde o cadastro — sem "quantidade N", sem split. Mais simples de
+  implementar e de raciocinar, mas cadastrar 5 cópias idênticas vira 5
+  saves em vez de 1.
+
+Minha recomendação é (A) — o cadastro rápido em lote é o princípio nº1 do
+projeto, não vale abrir mão dele pra simplificar a implementação de status.
+Mas quero confirmar com você antes de implementar, porque muda a superfície
+da API (`PATCH /itens/:id/status` precisa de lógica de split em vez de só
+trocar um campo). **Decisão em aberto, ver checklist geral.**
+
+---
+
+## Ordem sugerida e branches
+
+Tudo a partir de `development`, uma PR por branch, merge sequencial (cada
+uma depende da anterior, exceto onde marcado):
+
+1. **`feature/schema-edicoes-itens`** ✅ — tabelas novas, NanoID, migração
+   dos dados de `livros` existentes, ajuste de `server/db.ts`. Base de tudo
+   abaixo; sem ela os itens 2, 4 e 6 não têm onde encostar.
+2. **`feature/remover-compressao-capa`** — independente, pode ir em
+   paralelo com a #1. Só mexe em `server/imagem.ts`.
+3. **`feature/api-edicoes-itens`** — reescreve `server/routes/livros.ts`
+   (e possivelmente separa em `routes/edicoes.ts` + `routes/itens.ts`) pra
+   refletir o schema novo, incluindo a regra de variante da seção 2 e a
+   prioridade de `edicoes` sobre as APIs externas no lookup.
+4. **`feature/trocar-capa`** — rota de upload + UI, depende de #1 (capa
+   agora vive em `edicoes`) e #2.
+5. **`feature/status-item`** — lógica de split (se confirmado o caminho A),
+   rota, UI de marcar vendido/reservado na tela de Acervo. Depende de #1 e
+   #3.
+6. **`feature/adicionar-manual-direto`** — botão + fluxo direto na
+   Captura. Depende de #3 (precisa da rota de criar edição solta).
+7. **`feature/frontend-edicoes-itens`** — ajusta `client/src/lib/types.ts`,
+   `api.ts` e as telas (Captura, Acervo, formulários) pro shape novo de uma
+   vez, na sequência que fizer mais sentido conforme as PRs de backend forem
+   fechando — pode ser dividida por tela em vez de uma PR única, a decidir
+   quando chegar lá.
+
+`main` continua só recebendo merge de `development` quando um conjunto de
+mudanças estiver testado ponta a ponta — sem commit direto.
+
+---
+
+## Commit pendente
+
+Branch atual `feature/schema-edicoes-itens` tem tudo implementado e testado
+mas nada commitado ainda. Rode isto na raiz do projeto:
+
+```bash
+git add -A
+git commit -m "Divide livros em edicoes/itens e remove o campo localizacao
+
+- Divide a tabela livros em edicoes (o que o livro é) e itens (o que
+  está à venda), com NanoID como identificador de edição
+- Migra bancos existentes automaticamente e descarta a tabela antiga
+  (sem manter backup renomeado)
+- Corrige updates parciais zerando campos não tocados e insert
+  rejeitando undefined no bind do node:sqlite
+- Remove o campo localizacao do modelo inteiro (servidor e cliente)"
+```
