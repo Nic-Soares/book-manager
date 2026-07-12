@@ -1,0 +1,11 @@
+estante.db
+estante.db-journal
+estante.db-wal
+estante.db-shm
+capas/
+node_modules/
+client/dist/
+client/node_modules/
+.DS_Store
+.claude/launch.json
+.claude/settings.local.json
