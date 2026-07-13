@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite"
 import type { SQLInputValue } from "node:sqlite"
 import { customAlphabet } from "nanoid"
+import { registrarNoCatalogo } from "./catalogo.ts"
 
 type Params = Record<string, SQLInputValue>
 
@@ -412,6 +413,30 @@ export function inserirLivro(livro: NovoLivro): Livro {
     VALUES (:id, ${CAMPOS_EDICAO.map((c) => `:${c}`).join(", ")})
   `).run(paramsE)
 
+  // Toda edição nova alimenta o banco de consulta (ROADMAP §9) — só aqui,
+  // porque inserirLivro só roda quando não existe edição equivalente
+  // (ver importarLivro). Exclusão não tem simétrico: excluirLivro nunca
+  // chama nada daqui, o catálogo só cresce.
+  registrarNoCatalogo({
+    id: idEdicao,
+    tipo: livro.tipo,
+    isbn: livro.isbn,
+    titulo: livro.titulo,
+    subtitulo: livro.subtitulo,
+    autores: livro.autores,
+    editora: livro.editora,
+    ano_publicacao: livro.ano_publicacao,
+    paginas: livro.paginas,
+    idioma: livro.idioma,
+    categorias: livro.categorias,
+    capa_path: livro.capa_path,
+    variante_capa: livro.variante_capa,
+    fonte: livro.fonte,
+    external_id: livro.external_id,
+    serie: livro.serie,
+    volume: livro.volume,
+  })
+
   const paramsI = {
     edicao_id: idEdicao,
     ...paraInsercao(paramsItem(livro)),
@@ -429,6 +454,44 @@ export function obterLivro(id: number): Livro | null {
     id,
   ) as unknown as LivroJoinRow | undefined
   return row ? linhaParaLivro(row) : null
+}
+
+interface EdicaoRow {
+  id: string
+  tipo: "livro" | "manga" | "hq"
+  isbn: string | null
+  titulo: string
+  subtitulo: string | null
+  autores: string
+  editora: string | null
+  ano_publicacao: number | null
+  paginas: number | null
+  idioma: string | null
+  categorias: string
+  capa_path: string | null
+  variante_capa: string | null
+  fonte: "manual" | "google_books" | "anilist" | null
+  external_id: string | null
+  serie: string | null
+  volume: string | null
+  criado_em: string
+}
+
+function linhaParaEdicao(row: EdicaoRow): Edicao {
+  return {
+    ...row,
+    autores: JSON.parse(row.autores),
+    categorias: JSON.parse(row.categorias),
+  }
+}
+
+/** Edição isolada, sem depender de ter algum item de estoque (diferente de
+ * obterLivro, que exige o JOIN com itens). */
+function obterEdicao(id: string): Edicao | null {
+  const row = db.prepare("SELECT * FROM edicoes WHERE id = ?").get(id) as
+    | EdicaoRow
+    | undefined
+  return row ? linhaParaEdicao(row) : null
 }
 
 function normalizar(v: string | null | undefined): string {
@@ -568,6 +631,54 @@ function encontrarItemEquivalente(
  * quantidade; se a edição existe mas não há item equivalente, cria só o
  * item (reaproveitando a edição); senão, cadastra edição + item do zero.
  */
+/**
+ * Reaproveitar uma edição existente não pode descartar correções que o
+ * usuário fez em campos que não definem a identidade dela (ex.: volume,
+ * subtítulo, paginas — variam mesmo com ISBN igual, ver mesmaEdicaoChave).
+ * Sem isso, digitar o volume que faltava e salvar de novo era um no-op
+ * silencioso: a edição já existia, então só o item de estoque era tocado.
+ * `capa_path` fica de fora de propósito — troca de capa tem endpoint
+ * dedicado (POST /itens/:id/capa) e não deve ser pisada por um cadastro
+ * comum que não trouxe capa nova.
+ */
+function atualizarEdicaoReaproveitada(edicaoId: string, livro: NovoLivro) {
+  const paramsE = paramsEdicao(livro)
+  delete paramsE.capa_path
+  const camposE = Object.entries(paramsE).filter(
+    (e): e is [string, SQLInputValue] => e[1] !== undefined,
+  )
+  if (camposE.length > 0) {
+    const set = camposE.map(([k]) => `${k} = :${k}`).join(", ")
+    db.prepare(`UPDATE edicoes SET ${set} WHERE id = :id`).run({
+      ...Object.fromEntries(camposE),
+      id: edicaoId,
+    } as Params)
+  }
+
+  const atual = obterEdicao(edicaoId)
+  if (atual) {
+    registrarNoCatalogo({
+      id: atual.id,
+      tipo: atual.tipo,
+      isbn: atual.isbn,
+      titulo: atual.titulo,
+      subtitulo: atual.subtitulo,
+      autores: atual.autores,
+      editora: atual.editora,
+      ano_publicacao: atual.ano_publicacao,
+      paginas: atual.paginas,
+      idioma: atual.idioma,
+      categorias: atual.categorias,
+      capa_path: atual.capa_path,
+      variante_capa: atual.variante_capa,
+      fonte: atual.fonte,
+      external_id: atual.external_id,
+      serie: atual.serie,
+      volume: atual.volume,
+    })
+  }
+}
+
 export function importarLivro(
   livro: NovoLivro,
 ): { livro: Livro; criado: boolean } {
@@ -575,6 +686,8 @@ export function importarLivro(
   if (!edicaoId) {
     return { livro: inserirLivro(livro), criado: true }
   }
+
+  atualizarEdicaoReaproveitada(edicaoId, livro)
 
   const itemId = encontrarItemEquivalente(edicaoId, livro)
   if (itemId) {

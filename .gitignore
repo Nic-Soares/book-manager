@@ -10,3 +10,6 @@ client/node_modules/
 .claude/launch.json
 .claude/settings.local.json
 ROADMAP.md
+catalogo.db
+catalogo.db-shm
+catalogo.db-wal

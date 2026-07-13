@@ -12,6 +12,7 @@ interface CandidatoListProps {
 const ROTULO_FONTE: Record<CandidatoLivro["fonte"], string> = {
   google_books: "Google Books",
   anilist: "Mangá (AniList)",
+  catalogo_local: "Já no acervo",
 }
 
 export function CandidatoList(
@@ -32,9 +33,9 @@ export function CandidatoList(
             className="flex items-start gap-3 p-2 text-left hover:bg-accent"
           >
             <div className="h-16 w-11 shrink-0 overflow-hidden rounded bg-muted">
-              {c.capa_url && (
+              {(c.capa_url || c.capa_path) && (
                 <img
-                  src={c.capa_url}
+                  src={c.capa_url ?? `/${c.capa_path}`}
                   alt=""
                   className="h-full w-full object-cover"
                 />
@@ -50,7 +51,10 @@ export function CandidatoList(
               <p className="truncate text-xs text-muted-foreground">
                 {c.autores.join(", ") || "Autor desconhecido"}
               </p>
-              <Badge variant="outline" className="mt-1 text-[10px]">
+              <Badge
+                variant={c.fonte === "catalogo_local" ? "secondary" : "outline"}
+                className="mt-1 text-[10px]"
+              >
                 {ROTULO_FONTE[c.fonte]}
               </Badge>
             </div>

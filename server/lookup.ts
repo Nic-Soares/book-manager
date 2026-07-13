@@ -1,9 +1,15 @@
 import { contarPorIsbn, gravarCache, obterCache } from "./db.ts"
 import { baixarEProcessarCapa } from "./imagem.ts"
+import { buscarNoCatalogoPorIsbn, buscarNoCatalogoPorTitulo } from "./catalogo.ts"
 
 export interface LookupResult {
   encontrado: boolean
-  fonte: "cache" | "google_books" | "open_library" | null
+  fonte: "cache" | "google_books" | "open_library" | "catalogo_local" | null
+  /** Só preenchido quando fonte === "catalogo_local": a proveniência real
+   * gravada quando essa edição foi catalogada, pra não perder a origem
+   * verdadeira (google_books/anilist/manual) ao salvar de novo. */
+  fonte_original?: "manual" | "google_books" | "anilist" | null
+  tipo?: "livro" | "manga" | "hq"
   isbn: string
   titulo?: string
   subtitulo?: string
@@ -14,6 +20,8 @@ export interface LookupResult {
   idioma?: string
   categorias?: string[]
   capa_path?: string | null
+  serie?: string
+  volume?: string
   duplicado?: {
     quantidade_existente: number
   }
@@ -98,8 +106,10 @@ function comDuplicidade(resultado: LookupResult): LookupResult {
 }
 
 export interface CandidatoLivro {
-  fonte: "google_books" | "anilist"
-  tipo: "livro" | "manga"
+  fonte: "google_books" | "anilist" | "catalogo_local"
+  /** Só preenchido quando fonte === "catalogo_local" — ver LookupResult. */
+  fonte_original?: "manual" | "google_books" | "anilist" | null
+  tipo: "livro" | "manga" | "hq"
   external_id?: string
   serie?: string
   volume?: string
@@ -112,6 +122,29 @@ export interface CandidatoLivro {
   paginas?: number
   categorias: string[]
   capa_url?: string
+  /** Capa já baixada localmente (candidato vindo do catálogo) — alternativa
+   * a capa_url; quando presente, não precisa rebaixar nada. */
+  capa_path?: string | null
+}
+
+function buscarCatalogoLocalPorTitulo(titulo: string): CandidatoLivro[] {
+  return buscarNoCatalogoPorTitulo(titulo).map((e): CandidatoLivro => ({
+    fonte: "catalogo_local",
+    fonte_original: e.fonte,
+    tipo: e.tipo,
+    external_id: e.external_id ?? undefined,
+    serie: e.serie ?? undefined,
+    volume: e.volume ?? undefined,
+    isbn: e.isbn ?? undefined,
+    titulo: e.titulo,
+    subtitulo: e.subtitulo ?? undefined,
+    autores: e.autores,
+    editora: e.editora ?? undefined,
+    ano_publicacao: e.ano_publicacao ?? undefined,
+    paginas: e.paginas ?? undefined,
+    categorias: e.categorias,
+    capa_path: e.capa_path,
+  }))
 }
 
 async function buscarGoogleBooksPorTitulo(
@@ -235,15 +268,38 @@ async function buscarAniListPorTitulo(
 export async function buscarPorTitulo(
   titulo: string,
 ): Promise<CandidatoLivro[]> {
+  const local = buscarCatalogoLocalPorTitulo(titulo)
   const [google, anilist] = await Promise.all([
     buscarGoogleBooksPorTitulo(titulo),
     buscarAniListPorTitulo(titulo),
   ])
-  return [...google, ...anilist]
+  return [...local, ...google, ...anilist]
 }
 
 export async function buscarLivro(isbnBruto: string): Promise<LookupResult> {
   const isbn = isbnBruto.replace(/[\s-]/g, "")
+
+  const doCatalogo = buscarNoCatalogoPorIsbn(isbn)
+  if (doCatalogo) {
+    return comDuplicidade({
+      encontrado: true,
+      fonte: "catalogo_local",
+      fonte_original: doCatalogo.fonte,
+      tipo: doCatalogo.tipo,
+      isbn,
+      titulo: doCatalogo.titulo,
+      subtitulo: doCatalogo.subtitulo ?? undefined,
+      autores: doCatalogo.autores,
+      editora: doCatalogo.editora ?? undefined,
+      ano_publicacao: doCatalogo.ano_publicacao ?? undefined,
+      paginas: doCatalogo.paginas ?? undefined,
+      idioma: doCatalogo.idioma ?? undefined,
+      categorias: doCatalogo.categorias,
+      capa_path: doCatalogo.capa_path,
+      serie: doCatalogo.serie ?? undefined,
+      volume: doCatalogo.volume ?? undefined,
+    })
+  }
 
   const cache = obterCache(isbn) as LookupResult | null
   if (cache) {

@@ -70,7 +70,7 @@ export function useCaptura() {
       setNaoEncontrado(resultado.encontrado === false)
       setValores({
         ...FORM_VAZIO,
-        tipo: "livro",
+        tipo: resultado.tipo ?? "livro",
         isbn: resultado.isbn,
         titulo: resultado.titulo ?? "",
         subtitulo: resultado.subtitulo ?? null,
@@ -81,7 +81,13 @@ export function useCaptura() {
         idioma: resultado.idioma ?? null,
         categorias: resultado.categorias ?? [],
         capa_path: resultado.capa_path ?? null,
-        fonte: resultado.fonte === "google_books" ? "google_books" : "manual",
+        serie: resultado.serie ?? null,
+        volume: resultado.volume ?? null,
+        fonte: resultado.fonte === "catalogo_local"
+          ? (resultado.fonte_original ?? "manual")
+          : resultado.fonte === "google_books"
+          ? "google_books"
+          : "manual",
       })
       setEstado("revisao")
     } catch {
@@ -309,13 +315,19 @@ export function useCaptura() {
         ano_publicacao: candidato.ano_publicacao ?? null,
         paginas: candidato.paginas ?? null,
         categorias: candidato.categorias,
-        capa_path: null,
-        fonte: candidato.fonte,
+        capa_path: candidato.capa_path ?? null,
+        fonte: candidato.fonte === "catalogo_local"
+          ? (candidato.fonte_original ?? "manual")
+          : candidato.fonte,
         external_id: candidato.external_id ?? null,
         serie: candidato.serie ?? null,
         volume: candidato.volume ?? null,
       })
-      capaUrlPendenteRef.current = candidato.capa_url
+      // Candidato do catálogo local já tem capa baixada (capa_path acima) —
+      // só usa capa_url (a rebaixar) quando não há capa_path.
+      capaUrlPendenteRef.current = candidato.capa_path
+        ? undefined
+        : candidato.capa_url
       setNaoEncontrado(false)
       setCandidatos(null)
 
