@@ -2,42 +2,65 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { api } from "@/lib/api"
-import type { CandidatoLivro } from "@/lib/types"
+import type { CandidatoLivro, LookupResult } from "@/lib/types"
 import { normalizeBookCode, startScanner, type ScannerHandle } from "@/lib/barcode"
 import { playBeep } from "@/lib/beep"
-import {
-  FORM_VAZIO,
-  type EstadoCaptura,
-  type FormValues,
-  type ModoBusca,
-} from "./types"
+import { FORM_VAZIO, type EstadoCaptura, type FormValues } from "./types"
 
-type Duplicado =
-  | { quantidade_existente: number }
-  | undefined
+type Duplicado = LookupResult["duplicado"]
 
-const CHAVE_CAMERA_HABILITADA = "camera_habilitada"
+const DEBOUNCE_MS = 400
+const TITULO_MIN_CHARS = 3
+
+function aplicarFonte(
+  fonte: "google_books" | "anilist" | "catalogo_local" | null | undefined,
+  fonteOriginal: "manual" | "google_books" | "anilist" | null | undefined,
+): FormValues["fonte"] {
+  if (fonte === "catalogo_local") return fonteOriginal ?? "manual"
+  if (fonte === "google_books" || fonte === "anilist") return fonte
+  return "manual"
+}
+
+/** Aplica só os campos presentes em `patch` (undefined não sobrescreve). */
+function mesclarPatch(
+  atual: FormValues,
+  patch: Partial<FormValues>,
+): FormValues {
+  const proximo = { ...atual }
+  for (const chave of Object.keys(patch) as (keyof FormValues)[]) {
+    const valor = patch[chave]
+    if (valor !== undefined) (proximo as Record<string, unknown>)[chave] = valor
+  }
+  return proximo
+}
 
 export function useCaptura() {
   const queryClient = useQueryClient()
 
-  const [estado, setEstado] = useState<EstadoCaptura>("aguardando")
+  const [estado, setEstado] = useState<EstadoCaptura>("pronto")
   const [erroCamera, setErroCamera] = useState<string | null>(null)
-  const [cameraHabilitada, setCameraHabilitada] = useState<boolean | null>(null)
+  const [cameraAberta, setCameraAberta] = useState(false)
   const [valores, setValores] = useState<FormValues>(FORM_VAZIO)
   const [duplicado, setDuplicado] = useState<Duplicado>(undefined)
   const [naoEncontrado, setNaoEncontrado] = useState(false)
-  const [manualValue, setManualValue] = useState("")
-  const [modoBusca, setModoBusca] = useState<ModoBusca>("isbn")
-  const [candidatos, setCandidatos] = useState<CandidatoLivro[] | null>(null)
+  const [buscandoIsbn, setBuscandoIsbn] = useState(false)
+  const [buscandoTitulo, setBuscandoTitulo] = useState(false)
+  const [candidatosTitulo, setCandidatosTitulo] = useState<
+    CandidatoLivro[] | null
+  >(null)
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const precoRef = useRef<HTMLInputElement>(null)
-  const manualRef = useRef<HTMLInputElement>(null)
   const scannerRef = useRef<ScannerHandle | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const iniciandoCameraRef = useRef(false)
-  const processandoRef = useRef(false)
+  const scanningPausedRef = useRef(false)
+
+  // Evita re-disparar a busca automática pro mesmo valor que acabou de ser
+  // resolvido (por lookup, seleção de candidato ou leitura de câmera).
+  const isbnResolvidoRef = useRef("")
+  const tituloResolvidoRef = useRef("")
+
   // URL remota da capa de um candidato escolhido via busca por título —
   // ainda não baixada/processada. Enviada ao salvar; o servidor resolve.
   const capaUrlPendenteRef = useRef<string | undefined>(undefined)
@@ -45,70 +68,127 @@ export function useCaptura() {
   // existir no servidor — não há id pra mirar o upload ainda, então fica
   // pendente e sobe logo depois que o item é criado.
   const capaArquivoPendenteRef = useRef<File | undefined>(undefined)
-  // Gates whether a detected barcode is acted upon. We never stop/restart
-  // the underlying zxing decoder between scans — its stop() tears down the
-  // MediaStream entirely (disposeMediaStream + cleanVideoSource), which
-  // would kill the camera until a full remount re-requests getUserMedia.
-  const scanningPausedRef = useRef(false)
 
   const salvarMutation = useMutation({
     mutationFn: (dados: FormValues & { capa_url?: string }) =>
       api.criarLivro(dados),
   })
 
-  const pausarCamera = useCallback(() => {
-    scanningPausedRef.current = true
+  const aplicarPatch = useCallback((patch: Partial<FormValues>) => {
+    setValores((v) => mesclarPatch(v, patch))
   }, [])
 
-  const processarCodigo = useCallback(async (codigo: string) => {
-    if (processandoRef.current) return
-    processandoRef.current = true
-    setEstado("buscando")
+  const focarPreco = useCallback(() => {
+    requestAnimationFrame(() => precoRef.current?.focus())
+  }, [])
+
+  const buscarIsbn = useCallback(async (codigo: string) => {
+    setBuscandoIsbn(true)
     try {
       const resultado = await api.lookup(codigo)
-      setDuplicado(resultado.duplicado)
+      isbnResolvidoRef.current = codigo
       setNaoEncontrado(resultado.encontrado === false)
-      setValores({
-        ...FORM_VAZIO,
-        tipo: resultado.tipo ?? "livro",
-        isbn: resultado.isbn,
-        titulo: resultado.titulo ?? "",
-        subtitulo: resultado.subtitulo ?? null,
-        autores: resultado.autores ?? [],
-        editora: resultado.editora ?? null,
-        ano_publicacao: resultado.ano_publicacao ?? null,
-        paginas: resultado.paginas ?? null,
-        idioma: resultado.idioma ?? null,
-        categorias: resultado.categorias ?? [],
-        capa_path: resultado.capa_path ?? null,
-        serie: resultado.serie ?? null,
-        volume: resultado.volume ?? null,
-        fonte: resultado.fonte === "catalogo_local"
-          ? (resultado.fonte_original ?? "manual")
-          : resultado.fonte === "google_books"
-          ? "google_books"
-          : "manual",
+      setDuplicado(resultado.duplicado)
+      aplicarPatch({
+        tipo: resultado.tipo,
+        isbn: codigo,
+        titulo: resultado.titulo,
+        subtitulo: resultado.subtitulo,
+        autores: resultado.autores,
+        editora: resultado.editora,
+        ano_publicacao: resultado.ano_publicacao,
+        paginas: resultado.paginas,
+        idioma: resultado.idioma,
+        categorias: resultado.categorias,
+        capa_path: resultado.capa_path,
+        serie: resultado.serie,
+        volume: resultado.volume,
+        fonte: aplicarFonte(resultado.fonte, resultado.fonte_original),
       })
-      setEstado("revisao")
+      if (resultado.encontrado !== false) focarPreco()
     } catch {
-      toast.error("Falha ao consultar metadados. Preencha manualmente.")
-      setDuplicado(undefined)
-      setNaoEncontrado(true)
-      setValores({ ...FORM_VAZIO, isbn: codigo })
-      setEstado("revisao")
+      toast.error("Falha ao consultar metadados pelo código.")
     } finally {
-      processandoRef.current = false
+      setBuscandoIsbn(false)
+    }
+  }, [aplicarPatch, focarPreco])
+
+  useEffect(() => {
+    const bruto = valores.isbn?.trim() ?? ""
+    if (!bruto) {
+      isbnResolvidoRef.current = ""
+      setNaoEncontrado(false)
+      setDuplicado(undefined)
+      return
+    }
+    const codigo = normalizeBookCode(bruto)
+    if (!codigo || codigo === isbnResolvidoRef.current) return
+    const timer = setTimeout(() => buscarIsbn(codigo), DEBOUNCE_MS)
+    return () => clearTimeout(timer)
+  }, [valores.isbn, buscarIsbn])
+
+  const buscarTitulo = useCallback(async (termo: string) => {
+    setBuscandoTitulo(true)
+    try {
+      const resultados = await api.buscarPorTitulo(termo)
+      setCandidatosTitulo(resultados)
+    } catch {
+      // Falha silenciosa — o preenchimento manual continua disponível.
+    } finally {
+      setBuscandoTitulo(false)
     }
   }, [])
 
-  const onCodigoDetectado = useCallback((raw: string) => {
-    if (scanningPausedRef.current) return
-    const codigo = normalizeBookCode(raw)
-    if (!codigo) return
-    scanningPausedRef.current = true
-    playBeep()
-    processarCodigo(codigo)
-  }, [processarCodigo])
+  useEffect(() => {
+    const termo = valores.titulo.trim()
+    if (termo.length < TITULO_MIN_CHARS || termo === tituloResolvidoRef.current) {
+      setCandidatosTitulo(null)
+      return
+    }
+    const timer = setTimeout(() => buscarTitulo(termo), DEBOUNCE_MS)
+    return () => clearTimeout(timer)
+  }, [valores.titulo, buscarTitulo])
+
+  const selecionarCandidatoTitulo = useCallback(
+    async (candidato: CandidatoLivro) => {
+      tituloResolvidoRef.current = candidato.titulo
+      if (candidato.isbn) isbnResolvidoRef.current = candidato.isbn
+      setCandidatosTitulo(null)
+      aplicarPatch({
+        tipo: candidato.tipo,
+        isbn: candidato.isbn,
+        titulo: candidato.titulo,
+        subtitulo: candidato.subtitulo,
+        autores: candidato.autores,
+        editora: candidato.editora,
+        ano_publicacao: candidato.ano_publicacao,
+        paginas: candidato.paginas,
+        categorias: candidato.categorias,
+        capa_path: candidato.capa_path,
+        fonte: aplicarFonte(candidato.fonte, candidato.fonte_original),
+        external_id: candidato.external_id,
+        serie: candidato.serie,
+        volume: candidato.volume,
+      })
+      capaUrlPendenteRef.current = candidato.capa_path
+        ? undefined
+        : candidato.capa_url
+
+      if (candidato.isbn) {
+        try {
+          const dup = await api.verificarDuplicidade(candidato.isbn)
+          setDuplicado(dup.quantidade_existente > 0 ? dup : undefined)
+        } catch {
+          setDuplicado(undefined)
+        }
+      } else {
+        setDuplicado(undefined)
+      }
+      setNaoEncontrado(false)
+      focarPreco()
+    },
+    [aplicarPatch, focarPreco],
+  )
 
   const pararCamera = useCallback(() => {
     scannerRef.current?.stop()
@@ -117,125 +197,69 @@ export function useCaptura() {
     streamRef.current = null
   }, [])
 
-  const salvarPreferenciaCamera = useCallback((habilitada: boolean) => {
-    api.configSet(CHAVE_CAMERA_HABILITADA, habilitada ? "sim" : "nao").catch(() => {
-      // A câmera continua funcionando nesta sessão mesmo se a preferência
-      // não puder ser gravada.
-    })
-  }, [])
+  const onCodigoDetectado = useCallback((raw: string) => {
+    if (scanningPausedRef.current) return
+    const codigo = normalizeBookCode(raw)
+    if (!codigo) return
+    scanningPausedRef.current = true
+    playBeep()
+    aplicarPatch({ isbn: codigo })
+    setCameraAberta(false)
+  }, [aplicarPatch])
 
   const iniciarCamera = useCallback(async () => {
     if (iniciandoCameraRef.current) return
     iniciandoCameraRef.current = true
-
     try {
       const video = videoRef.current
       if (!video) return
 
-      const streamExistente = streamRef.current
-      const streamAtivo = streamExistente?.getVideoTracks().some((track) =>
-        track.readyState === "live"
-      )
-      const stream = streamAtivo
-        ? streamExistente
-        : await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "user" },
-        })
-
-      if (!streamAtivo) streamRef.current = stream
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user" },
+      })
+      streamRef.current = stream
       video.srcObject = stream
       await video.play()
       setErroCamera(null)
       scanningPausedRef.current = false
-      if (!scannerRef.current) {
-        scannerRef.current = await startScanner(video, onCodigoDetectado)
-      }
+      scannerRef.current = await startScanner(video, onCodigoDetectado)
     } catch {
       pararCamera()
-      setErroCamera(
-        "Câmera indisponível ou sem permissão de acesso.",
-      )
-      setCameraHabilitada(false)
-      salvarPreferenciaCamera(false)
-      manualRef.current?.focus()
+      setErroCamera("Câmera indisponível ou sem permissão de acesso.")
     } finally {
       iniciandoCameraRef.current = false
     }
-  }, [onCodigoDetectado, pararCamera, salvarPreferenciaCamera])
+  }, [onCodigoDetectado, pararCamera])
 
   useEffect(() => {
-    let ativa = true
-    api.configGet(CHAVE_CAMERA_HABILITADA)
-      .then(({ valor }) => {
-        if (ativa) setCameraHabilitada(valor !== "nao")
-      })
-      .catch(() => {
-        if (ativa) setCameraHabilitada(true)
-      })
-
+    if (cameraAberta) iniciarCamera()
     return () => {
-      ativa = false
-      pararCamera()
+      if (cameraAberta) pararCamera()
     }
-  }, [pararCamera])
+  }, [cameraAberta, iniciarCamera, pararCamera])
 
-  useEffect(() => {
-    if (cameraHabilitada) iniciarCamera()
-  }, [cameraHabilitada, iniciarCamera])
+  useEffect(() => () => pararCamera(), [pararCamera])
 
-  const alternarCamera = useCallback(() => {
-    if (cameraHabilitada) {
-      pararCamera()
-      setErroCamera(null)
-      setCameraHabilitada(false)
-      salvarPreferenciaCamera(false)
-      return
-    }
-
+  const abrirCamera = useCallback(() => {
     setErroCamera(null)
-    setCameraHabilitada(true)
-    salvarPreferenciaCamera(true)
-  }, [cameraHabilitada, pararCamera, salvarPreferenciaCamera])
+    setCameraAberta(true)
+  }, [])
 
-  useEffect(() => {
-    if (estado === "revisao") {
-      const id = requestAnimationFrame(() => precoRef.current?.focus())
-      return () => cancelAnimationFrame(id)
-    }
-    if (estado === "aguardando" && erroCamera) {
-      manualRef.current?.focus()
-    }
-  }, [estado, erroCamera])
+  const fecharCamera = useCallback(() => {
+    setCameraAberta(false)
+  }, [])
 
-  const reativarLoop = useCallback(() => {
+  const limparFormulario = useCallback(() => {
     setValores(FORM_VAZIO)
     setDuplicado(undefined)
     setNaoEncontrado(false)
-    setCandidatos(null)
-    setManualValue("")
+    setCandidatosTitulo(null)
+    isbnResolvidoRef.current = ""
+    tituloResolvidoRef.current = ""
     capaUrlPendenteRef.current = undefined
     capaArquivoPendenteRef.current = undefined
-    setEstado("aguardando")
-    // Só volta a pedir o stream se a pessoa deixou a câmera ativada.
-    // Assim, salvar um livro não reabre a solicitação de permissão.
-    if (cameraHabilitada) iniciarCamera()
-  }, [cameraHabilitada, iniciarCamera])
-
-  const cancelar = useCallback(() => {
-    if (estado === "revisao" || estado === "selecionando") reativarLoop()
-  }, [estado, reativarLoop])
-
-  useEffect(() => {
-    if (estado !== "selecionando") return
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        e.preventDefault()
-        cancelar()
-      }
-    }
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
-  }, [estado, cancelar])
+    setEstado("pronto")
+  }, [])
 
   const salvar = useCallback(() => {
     if (!valores.titulo.trim()) {
@@ -261,104 +285,18 @@ export function useCaptura() {
         toast.success(`"${valores.titulo}" salvo`)
         queryClient.invalidateQueries({ queryKey: ["livros"] })
         queryClient.invalidateQueries({ queryKey: ["estatisticas"] })
-        reativarLoop()
+        limparFormulario()
       },
       onError: (err) => {
         toast.error(err instanceof Error ? err.message : "Erro ao salvar")
-        setEstado("revisao")
+        setEstado("pronto")
       },
     })
-  }, [valores, salvarMutation, queryClient, reativarLoop])
+  }, [valores, salvarMutation, queryClient, limparFormulario])
 
-  const buscarTitulo = useCallback(async (query: string) => {
-    const termo = query.trim()
-    if (!termo) {
-      toast.error("Digite um título para buscar")
-      return
-    }
-    if (processandoRef.current) return
-    processandoRef.current = true
-    pausarCamera()
-    setEstado("buscando")
-    try {
-      const resultados = await api.buscarPorTitulo(termo)
-      if (resultados.length === 0) {
-        toast.error(
-          "Nenhum resultado encontrado — preencha manualmente",
-        )
-        setValores(FORM_VAZIO)
-        setDuplicado(undefined)
-        setNaoEncontrado(true)
-        setEstado("revisao")
-        return
-      }
-      setCandidatos(resultados)
-      setEstado("selecionando")
-    } catch {
-      toast.error("Falha ao buscar por título")
-      reativarLoop()
-    } finally {
-      processandoRef.current = false
-    }
-  }, [pausarCamera, reativarLoop])
-
-  const selecionarCandidato = useCallback(
-    async (candidato: CandidatoLivro) => {
-      setValores({
-        ...FORM_VAZIO,
-        tipo: candidato.tipo,
-        isbn: candidato.isbn ?? "",
-        titulo: candidato.titulo,
-        subtitulo: candidato.subtitulo ?? null,
-        autores: candidato.autores,
-        editora: candidato.editora ?? null,
-        ano_publicacao: candidato.ano_publicacao ?? null,
-        paginas: candidato.paginas ?? null,
-        categorias: candidato.categorias,
-        capa_path: candidato.capa_path ?? null,
-        fonte: candidato.fonte === "catalogo_local"
-          ? (candidato.fonte_original ?? "manual")
-          : candidato.fonte,
-        external_id: candidato.external_id ?? null,
-        serie: candidato.serie ?? null,
-        volume: candidato.volume ?? null,
-      })
-      // Candidato do catálogo local já tem capa baixada (capa_path acima) —
-      // só usa capa_url (a rebaixar) quando não há capa_path.
-      capaUrlPendenteRef.current = candidato.capa_path
-        ? undefined
-        : candidato.capa_url
-      setNaoEncontrado(false)
-      setCandidatos(null)
-
-      if (candidato.isbn) {
-        try {
-          const dup = await api.verificarDuplicidade(candidato.isbn)
-          setDuplicado(dup.quantidade_existente > 0 ? dup : undefined)
-        } catch {
-          setDuplicado(undefined)
-        }
-      } else {
-        setDuplicado(undefined)
-      }
-      setEstado("revisao")
-    },
-    [],
-  )
-
-  const enviarManual = useCallback(() => {
-    if (modoBusca === "titulo") {
-      buscarTitulo(manualValue)
-      return
-    }
-    const codigo = normalizeBookCode(manualValue)
-    if (!codigo) {
-      toast.error("Código inválido — verifique o ISBN/EAN digitado")
-      return
-    }
-    pausarCamera()
-    processarCodigo(codigo)
-  }, [modoBusca, manualValue, buscarTitulo, pausarCamera, processarCodigo])
+  const cancelar = useCallback(() => {
+    limparFormulario()
+  }, [limparFormulario])
 
   const onChange = useCallback((patch: Partial<FormValues>) => {
     setValores((v) => ({ ...v, ...patch }))
@@ -372,26 +310,22 @@ export function useCaptura() {
   return {
     estado,
     erroCamera,
-    cameraHabilitada: cameraHabilitada === true,
-    cameraConfigurada: cameraHabilitada !== null,
+    cameraAberta,
     valores,
     duplicado,
     naoEncontrado,
-    manualValue,
-    setManualValue,
-    modoBusca,
-    setModoBusca,
-    candidatos,
+    buscandoIsbn,
+    buscandoTitulo,
+    candidatosTitulo,
     videoRef,
     precoRef,
-    manualRef,
     onChange,
     salvar,
     cancelar,
-    enviarManual,
-    selecionarCandidato,
+    selecionarCandidatoTitulo,
     selecionarArquivoCapa,
-    alternarCamera,
+    abrirCamera,
+    fecharCamera,
     salvando: estado === "salvando",
   }
 }

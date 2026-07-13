@@ -24,11 +24,4 @@ export const FORM_VAZIO: FormValues = {
   volume: null,
 }
 
-export type EstadoCaptura =
-  | "aguardando"
-  | "buscando"
-  | "selecionando"
-  | "revisao"
-  | "salvando"
-
-export type ModoBusca = "isbn" | "titulo"
+export type EstadoCaptura = "pronto" | "salvando"

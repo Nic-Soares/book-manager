@@ -10,10 +10,29 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { ESTADOS_CONSERVACAO } from "@/lib/types"
-import type { EstadoConservacao, LookupResult } from "@/lib/types"
+import type {
+  CandidatoLivro,
+  EstadoConservacao,
+  LookupResult,
+} from "@/lib/types"
 import type { FormValues } from "./types"
-import { AlertTriangle, BookX, ImageOff, ImageUp } from "lucide-react"
+import { CandidatoList } from "./CandidatoList"
+import { CameraPreview } from "./CameraPreview"
+import {
+  AlertTriangle,
+  BookX,
+  Camera,
+  ImageOff,
+  ImageUp,
+  Loader2,
+} from "lucide-react"
 
 interface LivroFormProps {
   valores: FormValues
@@ -24,6 +43,15 @@ interface LivroFormProps {
   duplicado?: LookupResult["duplicado"]
   naoEncontrado: boolean
   salvando: boolean
+  buscandoIsbn: boolean
+  buscandoTitulo: boolean
+  candidatosTitulo: CandidatoLivro[] | null
+  onSelecionarCandidatoTitulo: (candidato: CandidatoLivro) => void
+  cameraAberta: boolean
+  onAbrirCamera: () => void
+  onFecharCamera: () => void
+  erroCamera: string | null
+  videoRef: React.Ref<HTMLVideoElement>
 }
 
 export const LivroForm = forwardRef<HTMLInputElement, LivroFormProps>(
@@ -37,12 +65,23 @@ export const LivroForm = forwardRef<HTMLInputElement, LivroFormProps>(
       duplicado,
       naoEncontrado,
       salvando,
+      buscandoIsbn,
+      buscandoTitulo,
+      candidatosTitulo,
+      onSelecionarCandidatoTitulo,
+      cameraAberta,
+      onAbrirCamera,
+      onFecharCamera,
+      erroCamera,
+      videoRef,
     },
     precoRef,
   ) {
     const formRef = useRef<HTMLFormElement>(null)
     const arquivoCapaRef = useRef<HTMLInputElement>(null)
+    const tituloWrapperRef = useRef<HTMLDivElement>(null)
     const [previewLocal, setPreviewLocal] = useState<string | null>(null)
+    const [sugestoesAbertas, setSugestoesAbertas] = useState(true)
 
     useEffect(() => {
       return () => {
@@ -61,6 +100,20 @@ export const LivroForm = forwardRef<HTMLInputElement, LivroFormProps>(
       el?.addEventListener("keydown", onKeyDown)
       return () => el?.removeEventListener("keydown", onKeyDown)
     }, [onCancelar])
+
+    useEffect(() => {
+      function onClickFora(e: MouseEvent) {
+        if (!tituloWrapperRef.current?.contains(e.target as Node)) {
+          setSugestoesAbertas(false)
+        }
+      }
+      document.addEventListener("mousedown", onClickFora)
+      return () => document.removeEventListener("mousedown", onClickFora)
+    }, [])
+
+    const mostrarSugestoes = sugestoesAbertas
+      && candidatosTitulo
+      && candidatosTitulo.length > 0
 
     return (
       <form
@@ -153,22 +206,59 @@ export const LivroForm = forwardRef<HTMLInputElement, LivroFormProps>(
             </Select>
           </div>
           <div className="col-span-2 flex flex-col gap-1">
-            <Label htmlFor="isbn">ISBN</Label>
-            <Input
-              id="isbn"
-              value={valores.isbn ?? ""}
-              onChange={(e) => onChange({ isbn: e.target.value })}
-            />
+            <Label htmlFor="isbn">Código (ISBN/EAN)</Label>
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <Input
+                  id="isbn"
+                  value={valores.isbn ?? ""}
+                  onChange={(e) => onChange({ isbn: e.target.value })}
+                  placeholder="Digite ou leia o código de barras"
+                />
+                {buscandoIsbn && (
+                  <Loader2 className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />
+                )}
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                title="Ler código de barras pela câmera"
+                onClick={onAbrirCamera}
+              >
+                <Camera className="size-4" />
+              </Button>
+            </div>
           </div>
 
-          <div className="col-span-2 flex flex-col gap-1">
+          <div ref={tituloWrapperRef} className="relative col-span-2 flex flex-col gap-1">
             <Label htmlFor="titulo">Título</Label>
-            <Input
-              id="titulo"
-              value={valores.titulo}
-              onChange={(e) => onChange({ titulo: e.target.value })}
-              required
-            />
+            <div className="relative">
+              <Input
+                id="titulo"
+                value={valores.titulo}
+                onChange={(e) => {
+                  onChange({ titulo: e.target.value })
+                  setSugestoesAbertas(true)
+                }}
+                onFocus={() => setSugestoesAbertas(true)}
+                required
+              />
+              {buscandoTitulo && (
+                <Loader2 className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />
+              )}
+            </div>
+            {mostrarSugestoes && candidatosTitulo && (
+              <div className="absolute top-full z-10 mt-1 w-full">
+                <CandidatoList
+                  candidatos={candidatosTitulo}
+                  onSelecionar={(c) => {
+                    onSelecionarCandidatoTitulo(c)
+                    setSugestoesAbertas(false)
+                  }}
+                />
+              </div>
+            )}
           </div>
 
           <div className="col-span-2 flex flex-col gap-1">
@@ -348,9 +438,24 @@ export const LivroForm = forwardRef<HTMLInputElement, LivroFormProps>(
             {salvando ? "Salvando…" : "Salvar (Enter)"}
           </Button>
           <Button type="button" variant="outline" onClick={onCancelar}>
-            Cancelar (Esc)
+            Limpar (Esc)
           </Button>
         </div>
+
+        <Dialog open={cameraAberta} onOpenChange={(open) => !open && onFecharCamera()}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Ler código de barras</DialogTitle>
+            </DialogHeader>
+            <CameraPreview
+              ref={videoRef}
+              ativa={cameraAberta && !erroCamera}
+              erro={erroCamera}
+              desativada={false}
+              congelada={false}
+            />
+          </DialogContent>
+        </Dialog>
       </form>
     )
   },
