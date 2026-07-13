@@ -246,6 +246,10 @@ if (colunaLocalizacao) {
   db.exec("ALTER TABLE itens DROP COLUMN localizacao")
 }
 
+// Dedup de segurança na inicialização: colapsa edições/itens duplicados já
+// gravados (ver `deduplicarAcervo`). No-op em bancos sem duplicata.
+deduplicarAcervo()
+
 function linhaParaLivro(row: LivroJoinRow): Livro {
   return {
     id: row.item_id,
@@ -435,11 +439,16 @@ function autoresNormalizados(autores: string[]): string {
   return JSON.stringify([...autores].map(normalizar).sort())
 }
 
-interface CandidataEdicao {
-  id: string
+/**
+ * Subconjunto de campos de uma edição que definem sua identidade — o que
+ * distingue "mesma obra, mesma edição" de "edição diferente da mesma obra".
+ * `autores` já vem como array (não JSON) pra comparação direta.
+ */
+interface ChaveEdicao {
+  tipo: string
   isbn: string | null
   titulo: string
-  autores: string
+  autores: string[]
   editora: string | null
   idioma: string | null
   ano_publicacao: number | null
@@ -449,47 +458,93 @@ interface CandidataEdicao {
 }
 
 /**
- * Mesma edição = mesmo ISBN (quando ambos os lados têm um; se só um lado
- * tiver, não casa) ou mesma combinação título+autores+série+volume
- * (quando nenhum dos dois tem ISBN pra comparar) — **e**, nos dois casos,
- * idioma + editora + ano_publicacao + variante_capa também precisam
- * bater. Essas quatro são sinais estruturados de "edição diferente da
- * mesma obra" (definidos no ROADMAP §2): tradução diferente, editora
- * diferente (ex. PT vs BR), reimpressão/nova edição com ano diferente, ou
- * uma variante de capa anotada à mão — mesmo que o ISBN seja o mesmo
- * (comum em obras japonesas agrupadas por um único ISBN internacional).
- * Usado na importação pra decidir se uma linha do CSV é um livro novo ou
- * uma cópia a mais de um já catalogado.
+ * Mesma edição = mesmo tipo, **e** mesmo ISBN (quando ambos os lados têm
+ * um; se só um lado tiver, não casa) ou mesma combinação
+ * título+autores+série+volume (quando nenhum dos dois tem ISBN pra
+ * comparar), **e**, nos dois casos, idioma + editora + ano_publicacao +
+ * variante_capa também precisam bater. Essas quatro são sinais
+ * estruturados de "edição diferente da mesma obra" (definidos no ROADMAP
+ * §2): tradução diferente, editora diferente (ex. PT vs BR),
+ * reimpressão/nova edição com ano diferente, ou uma variante de capa
+ * anotada à mão — mesmo que o ISBN seja o mesmo (comum em obras japonesas
+ * agrupadas por um único ISBN internacional). Fonte única de verdade da
+ * regra de unicidade, usada tanto pra decidir se um cadastro novo
+ * reaproveita uma edição existente quanto pra deduplicar edições já
+ * gravadas.
  */
-function mesmaEdicao(livro: NovoLivro, candidata: CandidataEdicao): boolean {
-  if (livro.isbn || candidata.isbn) {
-    if (normalizar(livro.isbn) !== normalizar(candidata.isbn)) return false
+function mesmaEdicaoChave(a: ChaveEdicao, b: ChaveEdicao): boolean {
+  if (a.tipo !== b.tipo) return false
+
+  if (a.isbn || b.isbn) {
+    if (normalizar(a.isbn) !== normalizar(b.isbn)) return false
   } else if (
-    normalizar(livro.titulo) !== normalizar(candidata.titulo) ||
-    normalizar(livro.serie) !== normalizar(candidata.serie) ||
-    normalizar(livro.volume) !== normalizar(candidata.volume) ||
-    autoresNormalizados(livro.autores) !==
-      autoresNormalizados(JSON.parse(candidata.autores))
+    normalizar(a.titulo) !== normalizar(b.titulo) ||
+    normalizar(a.serie) !== normalizar(b.serie) ||
+    normalizar(a.volume) !== normalizar(b.volume) ||
+    autoresNormalizados(a.autores) !== autoresNormalizados(b.autores)
   ) {
     return false
   }
 
   return (
-    normalizar(livro.editora) === normalizar(candidata.editora) &&
-    normalizar(livro.idioma) === normalizar(candidata.idioma) &&
-    (livro.ano_publicacao ?? null) === (candidata.ano_publicacao ?? null) &&
-    normalizar(livro.variante_capa) === normalizar(candidata.variante_capa)
+    normalizar(a.editora) === normalizar(b.editora) &&
+    normalizar(a.idioma) === normalizar(b.idioma) &&
+    (a.ano_publicacao ?? null) === (b.ano_publicacao ?? null) &&
+    normalizar(a.variante_capa) === normalizar(b.variante_capa)
   )
 }
 
-function encontrarEdicaoEquivalente(livro: NovoLivro): string | null {
-  const candidatas = db.prepare(`
-    SELECT id, isbn, titulo, autores, editora, idioma, ano_publicacao,
-      variante_capa, serie, volume
-    FROM edicoes WHERE tipo = ?
-  `).all(livro.tipo) as unknown as CandidataEdicao[]
+function chaveDeLivro(livro: NovoLivro): ChaveEdicao {
+  return {
+    tipo: livro.tipo,
+    isbn: livro.isbn,
+    titulo: livro.titulo,
+    autores: livro.autores,
+    editora: livro.editora,
+    idioma: livro.idioma,
+    ano_publicacao: livro.ano_publicacao,
+    variante_capa: livro.variante_capa,
+    serie: livro.serie,
+    volume: livro.volume,
+  }
+}
 
-  return candidatas.find((c) => mesmaEdicao(livro, c))?.id ?? null
+interface EdicaoDedupRow {
+  id: string
+  tipo: string
+  isbn: string | null
+  titulo: string
+  autores: string
+  editora: string | null
+  idioma: string | null
+  ano_publicacao: number | null
+  variante_capa: string | null
+  serie: string | null
+  volume: string | null
+  criado_em: string
+}
+
+function chaveDeEdicaoRow(row: EdicaoDedupRow): ChaveEdicao {
+  return { ...row, autores: JSON.parse(row.autores) }
+}
+
+/**
+ * Devolve o id de uma edição já gravada equivalente a `livro`, ou null se
+ * não houver. Filtra por tipo no SQL (barato, indexável) e compara o resto
+ * em memória via `mesmaEdicaoChave`. Exportada pra que a rota de cadastro
+ * decida, antes de baixar capa, se vai criar edição nova ou reaproveitar.
+ */
+export function encontrarEdicaoEquivalente(livro: NovoLivro): string | null {
+  const chaveLivro = chaveDeLivro(livro)
+  const candidatas = db.prepare(`
+    SELECT id, tipo, isbn, titulo, autores, editora, idioma, ano_publicacao,
+      variante_capa, serie, volume, criado_em
+    FROM edicoes WHERE tipo = ?
+  `).all(livro.tipo) as unknown as EdicaoDedupRow[]
+
+  return candidatas.find((c) =>
+    mesmaEdicaoChave(chaveLivro, chaveDeEdicaoRow(c))
+  )?.id ?? null
 }
 
 function encontrarItemEquivalente(
@@ -538,6 +593,103 @@ export function importarLivro(
     VALUES (:edicao_id, ${CAMPOS_ITEM.map((c) => `:${c}`).join(", ")})
   `).run(paramsI)
   return { livro: obterLivro(Number(info.lastInsertRowid))!, criado: false }
+}
+
+interface ItemDedupRow {
+  id: number
+  preco: number
+  quantidade: number
+  estado_conservacao: string
+  observacoes: string | null
+  status: string
+}
+
+/**
+ * Colapsa duplicatas já gravadas no acervo — corrige bancos que ganharam
+ * edições repetidas antes da regra de unicidade valer no cadastro (ex.:
+ * importação feita antes da correção, ou o mesmo ISBN escaneado duas vezes
+ * gerando duas edições em vez de uma). Roda no startup; é no-op quando não
+ * há duplicata.
+ *
+ * Para cada grupo de edições equivalentes (`mesmaEdicaoChave`): mantém a
+ * mais antiga, reaponta os itens das demais pra ela e apaga as edições
+ * sobrando. Depois, sob a edição sobrevivente, remove itens byte-a-byte
+ * idênticos (mesmo preço/quantidade/estado/observações/status) — mantém um
+ * e descarta os demais, **sem somar quantidade**: são o mesmo registro
+ * duplicado, não cópias distintas (dois itens que diferem em qualquer
+ * campo são preservados como linhas de estoque legítimas). Tudo numa
+ * transação. Não remove arquivos de capa: edições equivalentes têm o mesmo
+ * `capa_path`, então o sobrevivente mantém a referência.
+ */
+function deduplicarAcervo(): void {
+  const edicoes = db.prepare(`
+    SELECT id, tipo, isbn, titulo, autores, editora, idioma, ano_publicacao,
+      variante_capa, serie, volume, criado_em
+    FROM edicoes
+  `).all() as unknown as EdicaoDedupRow[]
+  if (edicoes.length < 2) return
+
+  const chaves = edicoes.map(chaveDeEdicaoRow)
+  const jaAgrupada = new Set<number>()
+  const grupos: EdicaoDedupRow[][] = []
+
+  for (let i = 0; i < edicoes.length; i++) {
+    if (jaAgrupada.has(i)) continue
+    const grupo = [edicoes[i]]
+    for (let j = i + 1; j < edicoes.length; j++) {
+      if (jaAgrupada.has(j)) continue
+      if (mesmaEdicaoChave(chaves[i], chaves[j])) {
+        jaAgrupada.add(j)
+        grupo.push(edicoes[j])
+      }
+    }
+    if (grupo.length > 1) grupos.push(grupo)
+  }
+
+  if (grupos.length === 0) return
+
+  db.exec("BEGIN")
+  try {
+    for (const grupo of grupos) {
+      // Sobrevivente = a mais antiga; empate desempatado por id (estável).
+      grupo.sort((a, b) =>
+        a.criado_em !== b.criado_em
+          ? (a.criado_em < b.criado_em ? -1 : 1)
+          : (a.id < b.id ? -1 : 1)
+      )
+      const [sobrevivente, ...dups] = grupo
+      for (const d of dups) {
+        db.prepare("UPDATE itens SET edicao_id = :s WHERE edicao_id = :d")
+          .run({ s: sobrevivente.id, d: d.id })
+        db.prepare("DELETE FROM edicoes WHERE id = ?").run(d.id)
+      }
+
+      const itens = db.prepare(`
+        SELECT id, preco, quantidade, estado_conservacao, observacoes, status
+        FROM itens WHERE edicao_id = ? ORDER BY id
+      `).all(sobrevivente.id) as unknown as ItemDedupRow[]
+
+      const vistos = new Set<string>()
+      for (const it of itens) {
+        const chave = JSON.stringify([
+          it.preco,
+          it.quantidade,
+          it.estado_conservacao,
+          it.observacoes ?? null,
+          it.status,
+        ])
+        if (vistos.has(chave)) {
+          db.prepare("DELETE FROM itens WHERE id = ?").run(it.id)
+        } else {
+          vistos.add(chave)
+        }
+      }
+    }
+    db.exec("COMMIT")
+  } catch (e) {
+    db.exec("ROLLBACK")
+    throw e
+  }
 }
 
 export function atualizarLivro(

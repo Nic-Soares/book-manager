@@ -4,9 +4,10 @@ import {
   contarPorCapa,
   contarPorIsbn,
   definirCapaEdicao,
+  encontrarEdicaoEquivalente,
   estatisticas,
   excluirLivro,
-  inserirLivro,
+  importarLivro,
   listarLivros,
   type NovoLivro,
   obterEdicaoIdDoItem,
@@ -244,17 +245,24 @@ itensRoutes.post("/", async (c) => {
   if ("erro" in resultado) return c.json({ erro: resultado.erro }, 400);
   const dados = resultado.dados as NovoLivro;
 
-  // Candidatos vindos da busca por título (sem ISBN de catálogo) trazem
-  // apenas a URL remota da capa — só baixamos/reprocessamos a escolhida.
-  if (typeof body.capa_url === "string" && body.capa_url) {
+  // Unicidade de edição (ROADMAP §2): se já existe uma edição equivalente,
+  // `importarLivro` reaproveita ela (somando quantidade ou criando um novo
+  // item sob ela) em vez de duplicar a edição. Só baixamos a capa remota
+  // quando o cadastro vai de fato criar uma edição nova — reaproveitar uma
+  // existente não mexe na capa dela, então baixar seria só desperdício e
+  // arquivo órfão. Candidatos da busca por título trazem só a URL da capa.
+  const reaproveitaEdicao = encontrarEdicaoEquivalente(dados) !== null;
+  if (
+    !reaproveitaEdicao && typeof body.capa_url === "string" && body.capa_url
+  ) {
     dados.capa_path = await baixarEProcessarCapa(
       body.capa_url,
       crypto.randomUUID(),
     );
   }
 
-  const livro = inserirLivro(dados);
-  return c.json(livro, 201);
+  const { livro, criado } = importarLivro(dados);
+  return c.json(livro, criado ? 201 : 200);
 });
 
 itensRoutes.get("/duplicidade/:isbn", (c) => {
