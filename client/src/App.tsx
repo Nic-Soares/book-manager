@@ -40,9 +40,9 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <div className="min-h-svh flex flex-col">
+        <div className="flex h-svh flex-col overflow-hidden overscroll-none">
           <Nav />
-          <main className="flex-1 min-h-0">
+          <main className="min-h-0 flex-1 overflow-hidden overscroll-none">
             <Routes>
               <Route path="/" element={<Captura />} />
               <Route path="/acervo" element={<Acervo />} />

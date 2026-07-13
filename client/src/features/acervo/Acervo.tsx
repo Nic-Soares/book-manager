@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { api } from "@/lib/api"
 import type { Livro } from "@/lib/types"
+import { detalhesDaEdicao, ROTULOS_TIPO } from "@/lib/apresentacao"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import {
@@ -20,7 +21,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Badge } from "@/components/ui/badge"
-import { Pencil, Search, Trash2, Upload } from "lucide-react"
+import { ImageOff, Pencil, Search, Trash2, Upload } from "lucide-react"
 import { EditarLivroDialog } from "./EditarLivroDialog"
 import { ExcluirLivroDialog } from "./ExcluirLivroDialog"
 import { ExportImportDialog } from "./ExportImportDialog"
@@ -55,8 +56,9 @@ export function Acervo() {
   })
 
   return (
-    <div className="flex flex-col gap-4 p-4">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="h-full min-h-0 overflow-y-auto overscroll-contain p-4">
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[240px] flex-1">
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -82,14 +84,15 @@ export function Acervo() {
           <Upload className="size-4" />
           Exportar / Importar
         </Button>
-      </div>
+        </div>
 
-      <div className="overflow-x-auto rounded-md border">
+        <div className="overflow-x-auto rounded-md border">
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead className="w-14"></TableHead>
-              <TableHead>Título</TableHead>
+              <TableHead>Edição</TableHead>
+              <TableHead>ISBN</TableHead>
               <TableHead>Autor</TableHead>
               <TableHead>Preço</TableHead>
               <TableHead>Estado</TableHead>
@@ -100,14 +103,14 @@ export function Acervo() {
           <TableBody>
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={7} className="text-center text-muted-foreground">
+                <TableCell colSpan={8} className="text-center text-muted-foreground">
                   Carregando…
                 </TableCell>
               </TableRow>
             )}
             {!isLoading && livros?.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7} className="text-center text-muted-foreground">
+                <TableCell colSpan={8} className="text-center text-muted-foreground">
                   Nenhum livro encontrado
                 </TableCell>
               </TableRow>
@@ -115,23 +118,37 @@ export function Acervo() {
             {livros?.map((livro) => (
               <TableRow key={livro.id}>
                 <TableCell>
-                  <div className="h-14 w-10 overflow-hidden rounded bg-muted">
+                  <div className="flex h-14 w-10 items-center justify-center overflow-hidden rounded bg-muted text-muted-foreground">
                     {livro.capa_path && (
                       <img
                         src={`/${livro.capa_path}`}
-                        alt=""
+                        alt={`Capa de ${livro.titulo}`}
                         className="h-full w-full object-cover"
                       />
                     )}
+                    {!livro.capa_path && <ImageOff className="size-4" aria-label="Sem capa" />}
                   </div>
                 </TableCell>
                 <TableCell className="max-w-[240px]">
-                  <p className="truncate font-medium">{livro.titulo}</p>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <p className="truncate font-medium">{livro.titulo}</p>
+                    <Badge variant={livro.tipo === "livro" ? "outline" : "secondary"}>
+                      {ROTULOS_TIPO[livro.tipo]}
+                    </Badge>
+                  </div>
+                  {detalhesDaEdicao(livro) && (
+                    <p className="truncate text-xs text-muted-foreground">
+                      {detalhesDaEdicao(livro)}
+                    </p>
+                  )}
                   {livro.subtitulo && (
                     <p className="truncate text-xs text-muted-foreground">
                       {livro.subtitulo}
                     </p>
                   )}
+                </TableCell>
+                <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground">
+                  {livro.isbn || "—"}
                 </TableCell>
                 <TableCell className="max-w-[160px] truncate">
                   {livro.autores.join(", ") || "—"}
@@ -167,11 +184,12 @@ export function Acervo() {
             ))}
           </TableBody>
         </Table>
-      </div>
+        </div>
 
-      <EditarLivroDialog livro={editando} onClose={() => setEditando(null)} />
-      <ExcluirLivroDialog livro={excluindo} onClose={() => setExcluindo(null)} />
-      <ExportImportDialog open={exportOpen} onOpenChange={setExportOpen} />
+        <EditarLivroDialog livro={editando} onClose={() => setEditando(null)} />
+        <ExcluirLivroDialog livro={excluindo} onClose={() => setExcluindo(null)} />
+        <ExportImportDialog open={exportOpen} onOpenChange={setExportOpen} />
+      </div>
     </div>
   )
 }

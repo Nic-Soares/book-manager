@@ -1,10 +1,10 @@
 {
   "tasks": {
-    "dev:server": "deno run --allow-net --allow-read --allow-write --allow-env --allow-ffi --watch server/main.ts",
+    "dev:server": "deno run --allow-net --allow-read --allow-write --allow-env --watch server/main.ts",
     "dev:client": "cd client && npm run dev",
     "dev": "deno task dev:server & deno task dev:client",
     "build": "cd client && npm run build",
-    "start": "deno run --allow-net --allow-read --allow-write --allow-env --allow-ffi server/main.ts"
+    "start": "deno run --allow-net --allow-read --allow-write --allow-env server/main.ts"
   },
   "imports": {
     "hono": "jsr:@hono/hono@^4",
@@ -14,6 +14,5 @@
   "compilerOptions": {
     "strict": true
   },
-  "nodeModulesDir": "auto",
-  "allowScripts": ["npm:sharp"]
+  "nodeModulesDir": "auto"
 }

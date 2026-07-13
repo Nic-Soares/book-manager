@@ -46,6 +46,21 @@ export function EditarLivroDialog({ livro, onClose }: EditarLivroDialogProps) {
     },
   })
 
+  const trocarCapaMutation = useMutation({
+    mutationFn: (arquivo: File) => {
+      if (!livro) throw new Error("nenhum livro selecionado")
+      return api.trocarCapa(livro.id, arquivo)
+    },
+    onSuccess: (atualizado) => {
+      setValores((v) => v && { ...v, capa_path: atualizado.capa_path })
+      queryClient.invalidateQueries({ queryKey: ["livros"] })
+      toast.success("Capa atualizada")
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Erro ao trocar capa")
+    },
+  })
+
   return (
     <Dialog open={!!livro} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-md">
@@ -58,6 +73,7 @@ export function EditarLivroDialog({ livro, onClose }: EditarLivroDialogProps) {
             onChange={(patch) => setValores((v) => v && { ...v, ...patch })}
             onSalvar={() => atualizarMutation.mutate(valores)}
             onCancelar={onClose}
+            onTrocarCapa={(arquivo) => trocarCapaMutation.mutateAsync(arquivo)}
             naoEncontrado={false}
             salvando={atualizarMutation.isPending}
           />

@@ -5,7 +5,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import { Library, Search, Type } from "lucide-react"
+import { Camera, CameraOff, Library, Search, Type } from "lucide-react"
 import { CameraPreview } from "./CameraPreview"
 import { LivroForm } from "./LivroForm"
 import { CandidatoList } from "./CandidatoList"
@@ -20,6 +20,8 @@ export function Captura() {
   const {
     estado,
     erroCamera,
+    cameraHabilitada,
+    cameraConfigurada,
     valores,
     duplicado,
     naoEncontrado,
@@ -36,6 +38,8 @@ export function Captura() {
     cancelar,
     enviarManual,
     selecionarCandidato,
+    selecionarArquivoCapa,
+    alternarCamera,
     salvando,
   } = useCaptura()
 
@@ -47,16 +51,29 @@ export function Captura() {
   const modoAtivo = estado === "aguardando"
 
   return (
-    <div className="grid h-[calc(100svh-3.5rem)] grid-cols-1 lg:grid-cols-[420px_1fr]">
-      <div className="overflow-y-auto border-r p-4">
+    <div className="grid h-full min-h-0 grid-cols-1 grid-rows-2 lg:grid-cols-[420px_1fr] lg:grid-rows-1">
+      <div className="min-h-0 overflow-y-auto overscroll-contain border-r p-4">
         <Card>
           <CardContent className="flex flex-col gap-4 pt-0">
             <CameraPreview
               ref={videoRef}
-              ativa={estado === "aguardando" && !erroCamera}
+              ativa={cameraHabilitada && estado === "aguardando" && !erroCamera}
               erro={erroCamera}
+              desativada={cameraHabilitada === false}
               congelada={estado !== "aguardando"}
             />
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="self-start"
+              onClick={alternarCamera}
+              disabled={!cameraConfigurada}
+            >
+              {cameraHabilitada ? <CameraOff className="size-4" /> : <Camera className="size-4" />}
+              {cameraHabilitada ? "Desativar câmera" : "Ativar câmera"}
+            </Button>
 
             <div className="flex gap-1 rounded-md bg-muted p-1 text-sm">
               <button
@@ -139,6 +156,7 @@ export function Captura() {
                 onChange={onChange}
                 onSalvar={salvar}
                 onCancelar={cancelar}
+                onTrocarCapa={selecionarArquivoCapa}
                 duplicado={duplicado}
                 naoEncontrado={naoEncontrado}
                 salvando={salvando}
@@ -148,7 +166,7 @@ export function Captura() {
         </Card>
       </div>
 
-      <div className="flex flex-col overflow-y-auto p-4">
+      <div className="flex min-h-0 flex-col overflow-y-auto overscroll-contain p-4">
         <div className="mb-4 flex items-center justify-between gap-4">
           <div className="flex gap-6 text-sm">
             <span>

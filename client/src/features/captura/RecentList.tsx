@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { api } from "@/lib/api"
+import { detalhesDaEdicao, ROTULOS_TIPO } from "@/lib/apresentacao"
+import { Badge } from "@/components/ui/badge"
 import { BookOpen } from "lucide-react"
 
 function formatarBRL(valor: number) {
@@ -37,7 +39,17 @@ export function RecentList() {
             )}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium">{livro.titulo}</p>
+            <div className="flex min-w-0 items-center gap-2">
+              <p className="truncate text-sm font-medium">{livro.titulo}</p>
+              <Badge variant={livro.tipo === "livro" ? "outline" : "secondary"}>
+                {ROTULOS_TIPO[livro.tipo]}
+              </Badge>
+            </div>
+            {detalhesDaEdicao(livro) && (
+              <p className="truncate text-xs text-muted-foreground">
+                {detalhesDaEdicao(livro)}
+              </p>
+            )}
             <p className="truncate text-xs text-muted-foreground">
               {livro.autores.join(", ") || "Autor desconhecido"}
             </p>

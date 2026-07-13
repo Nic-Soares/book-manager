@@ -525,6 +525,20 @@ export function contarPorCapa(capaPath: string): number {
     .get(capaPath) as { total: number }).total
 }
 
+export function obterEdicaoIdDoItem(id: number): string | null {
+  const row = db.prepare("SELECT edicao_id FROM itens WHERE id = ?").get(
+    id,
+  ) as { edicao_id: string } | undefined
+  return row?.edicao_id ?? null
+}
+
+export function definirCapaEdicao(edicaoId: string, capaPath: string): void {
+  db.prepare("UPDATE edicoes SET capa_path = :capa_path WHERE id = :id").run({
+    capa_path: capaPath,
+    id: edicaoId,
+  })
+}
+
 export function contarPorIsbn(
   isbn: string | null | undefined,
 ): { quantidade_existente: number } {

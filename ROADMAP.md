@@ -7,9 +7,12 @@ Mapeamento das próximas mudanças, a partir da branch `development`.
 Uma linha por branch da seção "Ordem sugerida e branches" mais abaixo.
 
 - [x] **`feature/schema-edicoes-itens`** — schema `edicoes`/`itens`, NanoID,
-      migração, `localizacao` removida. Implementado e testado nesta
-      conversa; **ainda não commitado** (comando no fim deste arquivo).
-- [ ] `feature/remover-compressao-capa`
+      migração, `localizacao` removida, tabela legada descartada em vez de
+      renomeada. Commitado.
+- [x] **`feature/remover-compressao-capa`** — capa gravada como recebida
+      (sem resize/reencode), extensão detectada pelo Content-Type real,
+      `sharp` removido do projeto e `--allow-ffi` não é mais necessário em
+      nenhuma task.
 - [ ] `feature/api-edicoes-itens`
 - [ ] `feature/trocar-capa`
 - [ ] `feature/status-item` — colunas `status`/`vendido_em` já existem no
@@ -145,21 +148,25 @@ uma edição EN que compartilha ISBN internacional).
 
 ---
 
-## 3. Remover compressão de capa — ⬜ não implementado
+## 3. Remover compressão de capa — ✅ feito
 
-`server/imagem.ts` hoje reamostra pra ~500px e reencoda em JPEG qualidade
-78 antes de gravar em `capas/`. Isso sai — a capa é gravada como recebida
-(seja da API, seja de upload manual).
+`server/imagem.ts` reamostrava pra ~500px e reencodava em JPEG qualidade 78
+antes de gravar em `capas/`. Isso saiu — a capa é gravada como recebida,
+byte a byte. A extensão do arquivo (`.jpg`/`.png`/`.webp`/`.gif`) é
+detectada pelo `Content-Type` real da resposta, não mais fixa em `.jpg`;
+`CAPA_PATH_VALIDA` (agora exportada de `imagem.ts` e reaproveitada em
+`routes/livros.ts`, sem duplicar o regex) aceita as quatro. `sharp` saiu do
+projeto — nenhuma task precisa mais de `--allow-ffi`.
 
-**Trade-off pra ficar registrado:** sem compressão, capas de API em alta
+**Trade-off que fica registrado:** sem compressão, capas de API em alta
 resolução ou fotos de celular (upload manual) podem passar de alguns MB
 cada. Num acervo de centenas de itens isso é dezenas a centenas de MB extra
-em `capas/` e carregamento mais lento na listagem (que hoje já usa
-thumbnail via CSS, não via arquivo redimensionado — então o navegador baixa
-o arquivo inteiro pra exibir pequeno). Aceitável pra uso pessoal local; se
-algum dia a listagem ficar perceptivelmente lenta, a mitigação é servir um
-thumbnail gerado sob demanda (endpoint `/capas/:id/thumb`) sem tocar no
-arquivo original — mantém "sem compressão no que é salvo" intacto.
+em `capas/` e carregamento mais lento na listagem (que já usa thumbnail via
+CSS, não via arquivo redimensionado — então o navegador baixa o arquivo
+inteiro pra exibir pequeno). Aceitável pra uso pessoal local; se algum dia a
+listagem ficar perceptivelmente lenta, a mitigação é servir um thumbnail
+gerado sob demanda (endpoint `/capas/:id/thumb`) sem tocar no arquivo
+original — mantém "sem compressão no que é salvo" intacto.
 
 ## 4. Trocar a capa (API ou upload local) — ⬜ não implementado
 
@@ -222,8 +229,8 @@ uma depende da anterior, exceto onde marcado):
 1. **`feature/schema-edicoes-itens`** ✅ — tabelas novas, NanoID, migração
    dos dados de `livros` existentes, ajuste de `server/db.ts`. Base de tudo
    abaixo; sem ela os itens 2, 4 e 6 não têm onde encostar.
-2. **`feature/remover-compressao-capa`** — independente, pode ir em
-   paralelo com a #1. Só mexe em `server/imagem.ts`.
+2. **`feature/remover-compressao-capa`** ✅ — mexeu em `server/imagem.ts`
+   e `server/routes/livros.ts` (regex de validação compartilhado).
 3. **`feature/api-edicoes-itens`** — reescreve `server/routes/livros.ts`
    (e possivelmente separa em `routes/edicoes.ts` + `routes/itens.ts`) pra
    refletir o schema novo, incluindo a regra de variante da seção 2 e a
@@ -246,20 +253,33 @@ mudanças estiver testado ponta a ponta — sem commit direto.
 
 ---
 
+## Bug corrigido: capa não aparecia após o scan
+
+Reportado depois do commit do schema: escanear um livro funcionava (título,
+autor etc. vinham certos), mas a capa parecia não ter sido encontrada.
+Investigado ponta a ponta — a API sempre trouxe e salvou `capa_path`
+corretamente (confirmado via curl direto e via rede no navegador). A causa
+real: `LivroForm.tsx` nunca renderizava nenhuma imagem, então não havia
+como o usuário confirmar visualmente que a capa tinha sido baixada. Corrigi
+adicionando a prévia da capa (ou um placeholder "Sem capa") no topo do
+formulário de revisão. Confirmado no navegador com "O Hobbit".
+
 ## Commit pendente
 
-Branch atual `feature/schema-edicoes-itens` tem tudo implementado e testado
-mas nada commitado ainda. Rode isto na raiz do projeto:
+Branch atual `feature/remover-compressao-capa`, criada a partir da tip de
+`feature/schema-edicoes-itens` (já commitada). Rode isto na raiz do
+projeto:
 
 ```bash
 git add -A
-git commit -m "Divide livros em edicoes/itens e remove o campo localizacao
+git commit -m "Remove compressão de capa e mostra prévia no formulário
 
-- Divide a tabela livros em edicoes (o que o livro é) e itens (o que
-  está à venda), com NanoID como identificador de edição
-- Migra bancos existentes automaticamente e descarta a tabela antiga
-  (sem manter backup renomeado)
-- Corrige updates parciais zerando campos não tocados e insert
-  rejeitando undefined no bind do node:sqlite
-- Remove o campo localizacao do modelo inteiro (servidor e cliente)"
+- Capa gravada como recebida (sem resize/reencode); extensão
+  detectada pelo Content-Type real em vez de fixa em .jpg
+- Remove a dependência sharp e --allow-ffi de todas as tasks
+- Compartilha CAPA_PATH_VALIDA entre imagem.ts e routes/livros.ts
+  em vez de duplicar o regex
+- Corrige LivroForm.tsx, que nunca renderizava a capa encontrada
+  pela busca — o dado chegava certo do servidor, mas sem feedback
+  visual parecia que a capa tinha falhado"
 ```

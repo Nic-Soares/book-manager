@@ -59,6 +59,20 @@ export const api = {
   excluirLivro: (id: number) =>
     request<void>(`/itens/${id}`, { method: "DELETE" }),
 
+  trocarCapa: async (id: number, arquivo: File) => {
+    const form = new FormData()
+    form.append("arquivo", arquivo)
+    const res = await fetch(`${BASE}/itens/${id}/capa`, {
+      method: "POST",
+      body: form,
+    })
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({ erro: res.statusText }))
+      throw new Error(body.erro ?? `Erro ${res.status}`)
+    }
+    return res.json() as Promise<Livro>
+  },
+
   verificarDuplicidade: (isbn: string) =>
     request<{ quantidade_existente: number }>(
       `/itens/duplicidade/${isbn}`,

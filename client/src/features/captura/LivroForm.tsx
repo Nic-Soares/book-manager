@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useRef } from "react"
+import { forwardRef, useEffect, useRef, useState } from "react"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -13,13 +13,14 @@ import {
 import { ESTADOS_CONSERVACAO } from "@/lib/types"
 import type { EstadoConservacao, LookupResult } from "@/lib/types"
 import type { FormValues } from "./types"
-import { AlertTriangle, BookX } from "lucide-react"
+import { AlertTriangle, BookX, ImageOff, ImageUp } from "lucide-react"
 
 interface LivroFormProps {
   valores: FormValues
   onChange: (patch: Partial<FormValues>) => void
   onSalvar: () => void
   onCancelar: () => void
+  onTrocarCapa?: (arquivo: File) => void | Promise<unknown>
   duplicado?: LookupResult["duplicado"]
   naoEncontrado: boolean
   salvando: boolean
@@ -27,10 +28,27 @@ interface LivroFormProps {
 
 export const LivroForm = forwardRef<HTMLInputElement, LivroFormProps>(
   function LivroForm(
-    { valores, onChange, onSalvar, onCancelar, duplicado, naoEncontrado, salvando },
+    {
+      valores,
+      onChange,
+      onSalvar,
+      onCancelar,
+      onTrocarCapa,
+      duplicado,
+      naoEncontrado,
+      salvando,
+    },
     precoRef,
   ) {
     const formRef = useRef<HTMLFormElement>(null)
+    const arquivoCapaRef = useRef<HTMLInputElement>(null)
+    const [previewLocal, setPreviewLocal] = useState<string | null>(null)
+
+    useEffect(() => {
+      return () => {
+        if (previewLocal) URL.revokeObjectURL(previewLocal)
+      }
+    }, [previewLocal])
 
     useEffect(() => {
       function onKeyDown(e: KeyboardEvent) {
@@ -66,6 +84,57 @@ export const LivroForm = forwardRef<HTMLInputElement, LivroFormProps>(
             Já cadastrado {duplicado.quantidade_existente}x
           </div>
         )}
+
+        <div className="flex flex-col items-center gap-2">
+          {previewLocal || valores.capa_path
+            ? (
+              <img
+                src={previewLocal ?? `/${valores.capa_path}`}
+                alt="Capa do livro"
+                className="h-40 w-auto rounded-md border object-cover shadow-sm"
+              />
+            )
+            : (
+              <div className="flex h-40 w-28 flex-col items-center justify-center gap-1 rounded-md border border-dashed text-muted-foreground">
+                <ImageOff className="size-5" />
+                <span className="text-[11px]">Sem capa</span>
+              </div>
+            )}
+
+          {onTrocarCapa && (
+            <>
+              <input
+                ref={arquivoCapaRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                className="hidden"
+                onChange={async (e) => {
+                  const arquivo = e.target.files?.[0]
+                  if (!arquivo) return
+                  setPreviewLocal((atual) => {
+                    if (atual) URL.revokeObjectURL(atual)
+                    return URL.createObjectURL(arquivo)
+                  })
+                  try {
+                    await onTrocarCapa(arquivo)
+                  } catch {
+                    setPreviewLocal(null)
+                  }
+                  e.target.value = ""
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => arquivoCapaRef.current?.click()}
+              >
+                <ImageUp className="size-4" />
+                {valores.capa_path || previewLocal ? "Trocar capa" : "Adicionar capa"}
+              </Button>
+            </>
+          )}
+        </div>
 
         <div className="grid grid-cols-2 gap-2">
           <div className="col-span-2 flex flex-col gap-1">
@@ -177,7 +246,7 @@ export const LivroForm = forwardRef<HTMLInputElement, LivroFormProps>(
             <Label htmlFor="categorias">Categorias</Label>
             <Input
               id="categorias"
-              placeholder="separadas por vírgula"
+              placeholder="ex.: Light Novel, fantasia"
               value={valores.categorias.join(", ")}
               onChange={(e) =>
                 onChange({
@@ -189,18 +258,22 @@ export const LivroForm = forwardRef<HTMLInputElement, LivroFormProps>(
             />
           </div>
 
-          {valores.tipo !== "livro" && (
-            <>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="serie">Série</Label>
-                <Input id="serie" value={valores.serie ?? ""} onChange={(e) => onChange({ serie: e.target.value || null })} />
-              </div>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="volume">Volume</Label>
-                <Input id="volume" value={valores.volume ?? ""} onChange={(e) => onChange({ volume: e.target.value || null })} />
-              </div>
-            </>
-          )}
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="serie">Série</Label>
+            <Input
+              id="serie"
+              value={valores.serie ?? ""}
+              onChange={(e) => onChange({ serie: e.target.value || null })}
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="volume">Volume</Label>
+            <Input
+              id="volume"
+              value={valores.volume ?? ""}
+              onChange={(e) => onChange({ volume: e.target.value || null })}
+            />
+          </div>
 
           <div className="border-t col-span-2 my-1" />
 
