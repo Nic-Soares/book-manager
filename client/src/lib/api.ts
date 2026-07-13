@@ -102,6 +102,8 @@ export const api = {
       const body = await res.json().catch(() => ({ erro: res.statusText }))
       throw new Error(body.erro ?? `Erro ${res.status}`)
     }
-    return res.json() as Promise<{ importados: number }>
+    return res.json() as Promise<
+      { importados: number; criados: number; atualizados: number }
+    >
   },
 }

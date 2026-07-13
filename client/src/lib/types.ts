@@ -18,6 +18,7 @@ export interface Livro {
   idioma: string | null
   categorias: string[]
   capa_path: string | null
+  variante_capa: string | null
   preco: number
   quantidade: number
   estado_conservacao: EstadoConservacao
@@ -86,6 +87,7 @@ export const COLUNAS_EXPORTAVEIS = [
   "idioma",
   "categorias",
   "capa_path",
+  "variante_capa",
   "preco",
   "quantidade",
   "estado_conservacao",

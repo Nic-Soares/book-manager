@@ -1,6 +1,6 @@
 import { Hono } from "hono"
 import { parse } from "@std/csv/parse"
-import { inserirLivro, type NovoLivro } from "../db.ts"
+import { importarLivro, type NovoLivro } from "../db.ts"
 
 export const importRoutes = new Hono()
 
@@ -35,6 +35,7 @@ function linhaParaLivro(linha: Record<string, string>): NovoLivro | null {
       ? linha.categorias.split(";").map((c) => c.trim()).filter(Boolean)
       : [],
     capa_path: linha.capa_path?.trim() || null,
+    variante_capa: linha.variante_capa?.trim() || null,
     preco: Number.isFinite(preco) ? preco : 0,
     quantidade: Number.isInteger(quantidade) && quantidade > 0
       ? quantidade
@@ -64,13 +65,17 @@ importRoutes.post("/", async (c) => {
   }
 
   let importados = 0
+  let criados = 0
+  let atualizados = 0
   for (const linha of linhas) {
     const livro = linhaParaLivro(linha)
     if (livro) {
-      inserirLivro(livro)
+      const { criado } = importarLivro(livro)
       importados++
+      if (criado) criados++
+      else atualizados++
     }
   }
 
-  return c.json({ importados })
+  return c.json({ importados, criados, atualizados })
 })

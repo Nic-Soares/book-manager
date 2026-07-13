@@ -34,6 +34,7 @@ const ROTULOS_COLUNAS: Record<ColunaExportavel, string> = {
   idioma: "Idioma",
   categorias: "Categorias",
   capa_path: "Capa (caminho)",
+  variante_capa: "Variante de capa",
   preco: "Preço",
   quantidade: "Quantidade",
   estado_conservacao: "Estado de conservação",
@@ -121,7 +122,16 @@ export function ExportImportDialog(
   const importarMutation = useMutation({
     mutationFn: (file: File) => api.importarCsv(file),
     onSuccess: (resultado) => {
-      toast.success(`${resultado.importados} livro(s) importado(s)`)
+      const partes: string[] = []
+      if (resultado.criados > 0) partes.push(`${resultado.criados} novo(s)`)
+      if (resultado.atualizados > 0) {
+        partes.push(`${resultado.atualizados} com quantidade atualizada`)
+      }
+      toast.success(
+        partes.length > 0
+          ? `Importação concluída: ${partes.join(", ")}`
+          : "Nenhum livro importado",
+      )
       queryClient.invalidateQueries({ queryKey: ["livros"] })
       queryClient.invalidateQueries({ queryKey: ["estatisticas"] })
       if (fileInputRef.current) fileInputRef.current.value = ""

@@ -66,6 +66,7 @@ export interface Livro {
   idioma: string | null
   categorias: string[]
   capa_path: string | null
+  variante_capa: string | null
   preco: number
   quantidade: number
   estado_conservacao: string
@@ -93,6 +94,7 @@ interface LivroJoinRow {
   idioma: string | null
   categorias: string
   capa_path: string | null
+  variante_capa: string | null
   preco: number
   quantidade: number
   estado_conservacao: string
@@ -258,6 +260,7 @@ function linhaParaLivro(row: LivroJoinRow): Livro {
     idioma: row.idioma,
     categorias: JSON.parse(row.categorias),
     capa_path: row.capa_path,
+    variante_capa: row.variante_capa,
     preco: row.preco,
     quantidade: row.quantidade,
     estado_conservacao: row.estado_conservacao,
@@ -285,6 +288,7 @@ const SELECT_JOIN = `
     e.idioma AS idioma,
     e.categorias AS categorias,
     e.capa_path AS capa_path,
+    e.variante_capa AS variante_capa,
     e.fonte AS fonte,
     e.external_id AS external_id,
     e.serie AS serie,
@@ -310,6 +314,7 @@ const CAMPOS_EDICAO = [
   "idioma",
   "categorias",
   "capa_path",
+  "variante_capa",
   "fonte",
   "external_id",
   "serie",
@@ -353,6 +358,7 @@ function paramsEdicao(
       ? JSON.stringify(livro.categorias)
       : undefined,
     capa_path: passaNulo(livro.capa_path),
+    variante_capa: passaNulo(livro.variante_capa),
     fonte: passaNulo(livro.fonte),
     external_id: passaNulo(livro.external_id),
     serie: passaNulo(livro.serie),
@@ -419,6 +425,119 @@ export function obterLivro(id: number): Livro | null {
     id,
   ) as unknown as LivroJoinRow | undefined
   return row ? linhaParaLivro(row) : null
+}
+
+function normalizar(v: string | null | undefined): string {
+  return (v ?? "").trim().toLowerCase()
+}
+
+function autoresNormalizados(autores: string[]): string {
+  return JSON.stringify([...autores].map(normalizar).sort())
+}
+
+interface CandidataEdicao {
+  id: string
+  isbn: string | null
+  titulo: string
+  autores: string
+  editora: string | null
+  idioma: string | null
+  ano_publicacao: number | null
+  variante_capa: string | null
+  serie: string | null
+  volume: string | null
+}
+
+/**
+ * Mesma edição = mesmo ISBN (quando ambos os lados têm um; se só um lado
+ * tiver, não casa) ou mesma combinação título+autores+série+volume
+ * (quando nenhum dos dois tem ISBN pra comparar) — **e**, nos dois casos,
+ * idioma + editora + ano_publicacao + variante_capa também precisam
+ * bater. Essas quatro são sinais estruturados de "edição diferente da
+ * mesma obra" (definidos no ROADMAP §2): tradução diferente, editora
+ * diferente (ex. PT vs BR), reimpressão/nova edição com ano diferente, ou
+ * uma variante de capa anotada à mão — mesmo que o ISBN seja o mesmo
+ * (comum em obras japonesas agrupadas por um único ISBN internacional).
+ * Usado na importação pra decidir se uma linha do CSV é um livro novo ou
+ * uma cópia a mais de um já catalogado.
+ */
+function mesmaEdicao(livro: NovoLivro, candidata: CandidataEdicao): boolean {
+  if (livro.isbn || candidata.isbn) {
+    if (normalizar(livro.isbn) !== normalizar(candidata.isbn)) return false
+  } else if (
+    normalizar(livro.titulo) !== normalizar(candidata.titulo) ||
+    normalizar(livro.serie) !== normalizar(candidata.serie) ||
+    normalizar(livro.volume) !== normalizar(candidata.volume) ||
+    autoresNormalizados(livro.autores) !==
+      autoresNormalizados(JSON.parse(candidata.autores))
+  ) {
+    return false
+  }
+
+  return (
+    normalizar(livro.editora) === normalizar(candidata.editora) &&
+    normalizar(livro.idioma) === normalizar(candidata.idioma) &&
+    (livro.ano_publicacao ?? null) === (candidata.ano_publicacao ?? null) &&
+    normalizar(livro.variante_capa) === normalizar(candidata.variante_capa)
+  )
+}
+
+function encontrarEdicaoEquivalente(livro: NovoLivro): string | null {
+  const candidatas = db.prepare(`
+    SELECT id, isbn, titulo, autores, editora, idioma, ano_publicacao,
+      variante_capa, serie, volume
+    FROM edicoes WHERE tipo = ?
+  `).all(livro.tipo) as unknown as CandidataEdicao[]
+
+  return candidatas.find((c) => mesmaEdicao(livro, c))?.id ?? null
+}
+
+function encontrarItemEquivalente(
+  edicaoId: string,
+  livro: NovoLivro,
+): number | null {
+  const row = db.prepare(`
+    SELECT id FROM itens
+    WHERE edicao_id = ? AND status = 'disponivel'
+      AND estado_conservacao = ? AND preco = ?
+    LIMIT 1
+  `).get(edicaoId, livro.estado_conservacao, livro.preco) as
+    | { id: number }
+    | undefined
+  return row?.id ?? null
+}
+
+/**
+ * Ponto de entrada da importação: evita duplicar edição já catalogada.
+ * Se a edição já existe e há um item com mesmo estado/preço, soma a
+ * quantidade; se a edição existe mas não há item equivalente, cria só o
+ * item (reaproveitando a edição); senão, cadastra edição + item do zero.
+ */
+export function importarLivro(
+  livro: NovoLivro,
+): { livro: Livro; criado: boolean } {
+  const edicaoId = encontrarEdicaoEquivalente(livro)
+  if (!edicaoId) {
+    return { livro: inserirLivro(livro), criado: true }
+  }
+
+  const itemId = encontrarItemEquivalente(edicaoId, livro)
+  if (itemId) {
+    const atual = obterLivro(itemId)!
+    db.prepare("UPDATE itens SET quantidade = :quantidade WHERE id = :id")
+      .run({ quantidade: atual.quantidade + livro.quantidade, id: itemId })
+    return { livro: obterLivro(itemId)!, criado: false }
+  }
+
+  const paramsI = {
+    edicao_id: edicaoId,
+    ...paraInsercao(paramsItem(livro)),
+  } as Params
+  const info = db.prepare(`
+    INSERT INTO itens (edicao_id, ${CAMPOS_ITEM.join(", ")})
+    VALUES (:edicao_id, ${CAMPOS_ITEM.map((c) => `:${c}`).join(", ")})
+  `).run(paramsI)
+  return { livro: obterLivro(Number(info.lastInsertRowid))!, criado: false }
 }
 
 export function atualizarLivro(

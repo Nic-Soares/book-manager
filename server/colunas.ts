@@ -10,6 +10,7 @@ export const COLUNAS_EXPORTAVEIS = [
   "idioma",
   "categorias",
   "capa_path",
+  "variante_capa",
   "preco",
   "quantidade",
   "estado_conservacao",

@@ -108,43 +108,48 @@ itens sem ISBN (mangá via AniList, cadastro manual).
 Pacote: `nanoid` (via `npm:nanoid` no Deno), alfabeto sem caracteres
 ambíguos (sem 0/O, 1/I/l), 12 caracteres.
 
-## 2. O que determina uma variante — ⬜ não implementado
+## 2. O que determina uma variante — 🟡 parcialmente implementado
 
-Regra definida, falta virar código (entra em `feature/api-edicoes-itens`,
-que reescreve as rotas de busca/criação de edição).
+Regra aplicada na importação de CSV (`server/db.ts`, `mesmaEdicao` /
+`encontrarEdicaoEquivalente`, usada por `importarLivro`). Ainda falta
+aplicar o mesmo critério no fluxo de cadastro manual/lookup por ISBN
+(`inserirLivro` em `server/routes/livros.ts` sempre cria edição nova, sem
+checar equivalência) — isso entra em `feature/api-edicoes-itens`, que
+reescreve as rotas de busca/criação de edição.
 
-Proposta de dimensões **estruturadas** (viram coluna, participam de
-comparação automática) + um campo **livre** de escape para o que não dá pra
-estruturar:
+Dimensões **estruturadas** (participam de comparação automática):
 
-**Estruturadas — mesma obra, edição diferente se qualquer uma mudar:**
-1. **ISBN** — sinal mais forte; ISBN diferente é sempre edição diferente.
+1. **ISBN** — sinal mais forte; se só um dos dois lados tem ISBN, nunca
+   casa (evita fundir um item sem ISBN com um que tem).
 2. **Idioma** — PT-BR vs. EN vs. JP é sempre edição diferente, mesmo que o
    ISBN internacional agrupe todos (caso comum em obras japonesas
    catalogadas por serviços como AniList, que não distinguem por país).
-3. **Editora** — cobre o caso que você deu (mesma língua, editoras
-   diferentes por país/região — ex. edição PT de Portugal vs. edição BR).
+3. **Editora** — cobre mesma língua, editoras diferentes por país/região
+   (ex. edição PT de Portugal vs. edição BR).
+4. **`ano_publicacao`** — reimpressão/nova edição com ano diferente conta
+   como edição diferente. **Decisão revista**: originalmente ficava fora do
+   modelo (ver nota abaixo), mas na prática o ano nem sempre vem acompanhado
+   de ISBN diferente, então virou dimensão estruturada.
+5. **`variante_capa`** — texto livre pro valor (capa alternativa, tiragem
+   especial, edição de colecionador — o que nenhuma API de metadado
+   descreve), mas agora **participa da comparação automática** como as
+   demais: dois valores diferentes (ou um preenchido e outro vazio) contam
+   como edições diferentes. Só não há ainda formulário de cadastro/edição
+   pra preenchê-lo — hoje só chega via coluna `variante_capa` no
+   CSV de importação/exportação.
 
-**Livre — não estruturado, você decide quando existe:**
-4. **`variante_capa`** — texto livre (coluna já existe em `edicoes`, ver
-   seção 0). Cobre capa alternativa, tiragem especial, edição de
-   colecionador — casos que nenhuma API de metadado descreve e que só fazem
-   sentido quando você físicamente tem duas cópias com capas diferentes do
-   mesmo ISBN/idioma/editora.
+Fica **fora** do modelo (não vira campo estruturado, pelo menos por agora):
+encadernação (capa dura/brochura) — não tem coluna própria; quem quiser
+diferenciar por enquanto usa `variante_capa` como campo livre pra isso.
 
-Ficam **fora** do modelo (não viram campo estruturado, pelo menos por
-agora): encadernação (capa dura/brochura) e tiragem/ano de impressão — na
-prática eles quase sempre já vêm acompanhados de ISBN diferente, e
-estruturar demais aumenta o atrito de cadastro sem ganho real pra uma
-coleção pessoal. Se isso se mostrar errado na prática, dá pra promover
-`variante_capa` pra um campo mais genérico `nota_variante` cobrindo os dois.
-
-**Efeito prático:** ao buscar por ISBN e encontrar uma edição já
-cadastrada, o sistema só oferece "usar edição existente" se
-`idioma`+`editora` também baterem. Se baterem só o ISBN mas idioma ou
-editora vierem diferente da consulta atual, trata como edição nova
-(evita, por exemplo, uma edição PT-BR ganhar por engano a capa/idioma de
-uma edição EN que compartilha ISBN internacional).
+**Efeito prático (hoje, só na importação):** duas linhas de CSV só se
+fundem em uma única edição (somando quantidade) se ISBN (ou
+título+autores+série+volume, na ausência de ISBN) **e**
+idioma+editora+ano_publicacao+variante_capa baterem todos. Qualquer uma
+dessas quatro última divergindo — mesmo com ISBN igual — vira edição nova
+(evita, por exemplo, uma edição PT-BR ganhar por engano o idioma de uma
+edição EN que compartilha ISBN internacional, ou uma reimpressão de ano
+diferente ser tratada como a mesma cópia).
 
 ---
 
