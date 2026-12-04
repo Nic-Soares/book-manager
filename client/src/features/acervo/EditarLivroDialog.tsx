@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import {
@@ -20,6 +20,7 @@ interface EditarLivroDialogProps {
 export function EditarLivroDialog({ livro, onClose }: EditarLivroDialogProps) {
   const [valores, setValores] = useState<FormValues | null>(null)
   const queryClient = useQueryClient()
+  const videoRef = useRef<HTMLVideoElement>(null)
 
   useEffect(() => {
     if (livro) {
@@ -76,6 +77,16 @@ export function EditarLivroDialog({ livro, onClose }: EditarLivroDialogProps) {
             onTrocarCapa={(arquivo) => trocarCapaMutation.mutateAsync(arquivo)}
             naoEncontrado={false}
             salvando={atualizarMutation.isPending}
+            buscandoIsbn={false}
+            buscandoTitulo={false}
+            candidatosTitulo={null}
+            onSelecionarCandidatoTitulo={() => {}}
+            cameraAberta={false}
+            cameraDisponivel={false}
+            onAbrirCamera={() => {}}
+            onFecharCamera={() => {}}
+            erroCamera={null}
+            videoRef={videoRef}
           />
         )}
       </DialogContent>

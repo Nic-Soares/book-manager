@@ -10,6 +10,11 @@ import type {
 
 const BASE = "/api"
 
+export interface PaginaLivros {
+  itens: Livro[]
+  total: number
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     headers: init?.body ? { "Content-Type": "application/json" } : undefined,
@@ -42,6 +47,20 @@ export const api = {
     return request<{ itens: Livro[] }>(`/itens${suffix}`).then((r) => r.itens)
   },
 
+  listarPaginaLivros: (params: {
+    busca?: string
+    ordenar?: string
+    limite: number
+    deslocamento: number
+  }) => {
+    const qs = new URLSearchParams()
+    if (params.busca) qs.set("busca", params.busca)
+    if (params.ordenar) qs.set("ordenar", params.ordenar)
+    qs.set("limite", String(params.limite))
+    qs.set("deslocamento", String(params.deslocamento))
+    return request<PaginaLivros>(`/itens?${qs.toString()}`)
+  },
+
   estatisticas: () => request<EstatisticasAcervo>("/itens/estatisticas"),
 
   criarLivro: (livro: NovoLivro & { capa_url?: string }) =>
@@ -58,6 +77,12 @@ export const api = {
 
   excluirLivro: (id: number) =>
     request<void>(`/itens/${id}`, { method: "DELETE" }),
+
+  excluirLivros: (ids: number[]) =>
+    request<{ excluidos: number[] }>("/itens/excluir-lote", {
+      method: "POST",
+      body: JSON.stringify({ ids }),
+    }),
 
   trocarCapa: async (id: number, arquivo: File) => {
     const form = new FormData()

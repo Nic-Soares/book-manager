@@ -3,6 +3,7 @@ import {
   atualizarLivro,
   contarPorCapa,
   contarPorIsbn,
+  db,
   definirCapaEdicao,
   encontrarEdicaoEquivalente,
   estatisticas,
@@ -139,6 +140,7 @@ function validarLivro(
       "subtitulo",
       "editora",
       "idioma",
+      "variante_capa",
       "observacoes",
       "external_id",
       "serie",
@@ -265,6 +267,35 @@ itensRoutes.post("/", async (c) => {
   return c.json(livro, criado ? 201 : 200);
 });
 
+itensRoutes.post("/excluir-lote", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  if (!body || typeof body !== "object" || !Array.isArray(body.ids)) {
+    return c.json({ erro: "ids deve ser uma lista" }, 400);
+  }
+
+  const idsRecebidos = [...new Set(body.ids)];
+  const ids = idsRecebidos.filter((id): id is number =>
+    typeof id === "number" && Number.isSafeInteger(id) && id > 0
+  );
+  if (ids.length !== idsRecebidos.length) {
+    return c.json({ erro: "ids deve conter apenas identificadores válidos" }, 400);
+  }
+
+  const excluidos: number[] = [];
+  db.exec("BEGIN");
+  try {
+    for (const id of ids) {
+      if (excluirLivro(id)) excluidos.push(id);
+    }
+    db.exec("COMMIT");
+  } catch (erro) {
+    db.exec("ROLLBACK");
+    throw erro;
+  }
+
+  return c.json({ excluidos });
+});
+
 itensRoutes.get("/duplicidade/:isbn", (c) => {
   const isbn = c.req.param("isbn").replace(/[\s-]/g, "");
   return c.json(contarPorIsbn(isbn));
@@ -285,7 +316,8 @@ itensRoutes.patch("/:id", async (c) => {
   if (!Number.isSafeInteger(id) || id < 1) {
     return c.json({ erro: "id inválido" }, 400);
   }
-  if (!obterLivro(id)) return c.json({ erro: "item não encontrado" }, 404);
+  const atual = obterLivro(id);
+  if (!atual) return c.json({ erro: "item não encontrado" }, 404);
 
   const body = await c.req.json().catch(() => null);
   if (!body || typeof body !== "object") {
@@ -293,6 +325,19 @@ itensRoutes.patch("/:id", async (c) => {
   }
   const resultado = validarLivro(body, true);
   if ("erro" in resultado) return c.json({ erro: resultado.erro }, 400);
+
+  const { id: _id, criado_em: _criadoEm, ...dadosAtuais } = atual;
+  const edicaoAtual = obterEdicaoIdDoItem(id);
+  const equivalente = encontrarEdicaoEquivalente(
+    { ...dadosAtuais, ...resultado.dados },
+    edicaoAtual ?? undefined,
+  );
+  if (equivalente) {
+    return c.json(
+      { erro: "já existe uma edição com esses dados e variante de capa" },
+      409,
+    );
+  }
   const livro = atualizarLivro(id, resultado.dados);
   return c.json(livro);
 });

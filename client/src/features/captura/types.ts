@@ -14,6 +14,7 @@ export const FORM_VAZIO: FormValues = {
   idioma: null,
   categorias: [],
   capa_path: null,
+  variante_capa: null,
   preco: 0,
   quantidade: 1,
   estado_conservacao: "Bom",

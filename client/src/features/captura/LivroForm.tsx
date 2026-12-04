@@ -48,6 +48,7 @@ interface LivroFormProps {
   candidatosTitulo: CandidatoLivro[] | null
   onSelecionarCandidatoTitulo: (candidato: CandidatoLivro) => void
   cameraAberta: boolean
+  cameraDisponivel?: boolean
   onAbrirCamera: () => void
   onFecharCamera: () => void
   erroCamera: string | null
@@ -70,6 +71,7 @@ export const LivroForm = forwardRef<HTMLInputElement, LivroFormProps>(
       candidatosTitulo,
       onSelecionarCandidatoTitulo,
       cameraAberta,
+      cameraDisponivel = true,
       onAbrirCamera,
       onFecharCamera,
       erroCamera,
@@ -219,15 +221,17 @@ export const LivroForm = forwardRef<HTMLInputElement, LivroFormProps>(
                   <Loader2 className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />
                 )}
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                title="Ler código de barras pela câmera"
-                onClick={onAbrirCamera}
-              >
-                <Camera className="size-4" />
-              </Button>
+              {cameraDisponivel && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  title="Ler código de barras pela câmera"
+                  onClick={onAbrirCamera}
+                >
+                  <Camera className="size-4" />
+                </Button>
+              )}
             </div>
           </div>
 
@@ -365,6 +369,20 @@ export const LivroForm = forwardRef<HTMLInputElement, LivroFormProps>(
             />
           </div>
 
+          <div className="col-span-2 flex flex-col gap-1">
+            <Label htmlFor="variante_capa">Variante de capa</Label>
+            <Input
+              id="variante_capa"
+              value={valores.variante_capa ?? ""}
+              placeholder="ex.: capa alternativa B, edição limitada"
+              onChange={(e) =>
+                onChange({ variante_capa: e.target.value || null })}
+            />
+            <p className="text-xs text-muted-foreground">
+              Diferencia esta edição de outras com o mesmo livro.
+            </p>
+          </div>
+
           <div className="border-t col-span-2 my-1" />
 
           <div className="flex flex-col gap-1">
@@ -442,20 +460,22 @@ export const LivroForm = forwardRef<HTMLInputElement, LivroFormProps>(
           </Button>
         </div>
 
-        <Dialog open={cameraAberta} onOpenChange={(open) => !open && onFecharCamera()}>
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>Ler código de barras</DialogTitle>
-            </DialogHeader>
-            <CameraPreview
-              ref={videoRef}
-              ativa={cameraAberta && !erroCamera}
-              erro={erroCamera}
-              desativada={false}
-              congelada={false}
-            />
-          </DialogContent>
-        </Dialog>
+        {cameraDisponivel && (
+          <Dialog open={cameraAberta} onOpenChange={(open) => !open && onFecharCamera()}>
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>Ler código de barras</DialogTitle>
+              </DialogHeader>
+              <CameraPreview
+                ref={videoRef}
+                ativa={cameraAberta && !erroCamera}
+                erro={erroCamera}
+                desativada={false}
+                congelada={false}
+              />
+            </DialogContent>
+          </Dialog>
+        )}
       </form>
     )
   },

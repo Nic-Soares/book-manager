@@ -4,11 +4,16 @@ import { Toaster } from "@/components/ui/sonner"
 import { cn } from "@/lib/utils"
 import { Captura } from "@/features/captura/Captura"
 import { Acervo } from "@/features/acervo/Acervo"
-import { Library, ScanLine } from "lucide-react"
+import { useTema } from "@/lib/useTema"
+import { Library, Moon, ScanLine, Sun } from "lucide-react"
+import { Button } from "@/components/ui/button"
 
 const queryClient = new QueryClient()
 
 function Nav() {
+  const { tema, definirTema } = useTema()
+  const modoEscuro = tema === "dark" ||
+    (tema === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)
   const linkClass = ({ isActive }: { isActive: boolean }) =>
     cn(
       "flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition-colors",
@@ -31,6 +36,16 @@ function Nav() {
             Acervo
           </NavLink>
         </nav>
+        <Button
+          className="ml-auto"
+          size="icon"
+          variant="ghost"
+          onClick={() => definirTema(modoEscuro ? "light" : "dark")}
+          aria-label={modoEscuro ? "Ativar modo claro" : "Ativar modo escuro"}
+          title={modoEscuro ? "Ativar modo claro" : "Ativar modo escuro"}
+        >
+          {modoEscuro ? <Sun className="size-4" /> : <Moon className="size-4" />}
+        </Button>
       </div>
     </header>
   )

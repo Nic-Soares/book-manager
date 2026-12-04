@@ -597,7 +597,10 @@ function chaveDeEdicaoRow(row: EdicaoDedupRow): ChaveEdicao {
  * em memória via `mesmaEdicaoChave`. Exportada pra que a rota de cadastro
  * decida, antes de baixar capa, se vai criar edição nova ou reaproveitar.
  */
-export function encontrarEdicaoEquivalente(livro: NovoLivro): string | null {
+export function encontrarEdicaoEquivalente(
+  livro: NovoLivro,
+  ignorarEdicaoId?: string,
+): string | null {
   const chaveLivro = chaveDeLivro(livro)
   const candidatas = db.prepare(`
     SELECT id, tipo, isbn, titulo, autores, editora, idioma, ano_publicacao,
@@ -606,7 +609,7 @@ export function encontrarEdicaoEquivalente(livro: NovoLivro): string | null {
   `).all(livro.tipo) as unknown as EdicaoDedupRow[]
 
   return candidatas.find((c) =>
-    mesmaEdicaoChave(chaveLivro, chaveDeEdicaoRow(c))
+    c.id !== ignorarEdicaoId && mesmaEdicaoChave(chaveLivro, chaveDeEdicaoRow(c))
   )?.id ?? null
 }
 

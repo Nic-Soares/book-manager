@@ -13,7 +13,14 @@ const DEBOUNCE_MS = 400
 const TITULO_MIN_CHARS = 3
 
 function aplicarFonte(
-  fonte: "google_books" | "anilist" | "catalogo_local" | null | undefined,
+  fonte:
+    | "cache"
+    | "google_books"
+    | "open_library"
+    | "anilist"
+    | "catalogo_local"
+    | null
+    | undefined,
   fonteOriginal: "manual" | "google_books" | "anilist" | null | undefined,
 ): FormValues["fonte"] {
   if (fonte === "catalogo_local") return fonteOriginal ?? "manual"
